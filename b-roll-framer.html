@@ -184,6 +184,9 @@ svg{display:block}
 <section class="sheet" id="sheetSettings" role="dialog" aria-label="Settings">
   <div class="grab"></div>
   <h2>Settings</h2>
+  <div class="field"><span class="lab">Framing</span>
+    <div class="seg" data-key="frame"><button data-v="wide">Wide (full view)</button><button data-v="tall">Tall 9:16 (zoomed)</button></div>
+    <p class="tips" id="camInfo" style="margin:0">Wide records everything the camera sees. Keep yourself between the dashed lines for a 9:16 Reel.</p></div>
   <div class="field"><span class="lab">Timer before recording</span>
     <div class="seg" data-key="delay" data-num="1"><button data-v="0">Off</button><button data-v="3">3s</button><button data-v="10">10s</button></div></div>
   <div class="field"><span class="lab">Stop automatically</span>
@@ -249,7 +252,7 @@ svg{display:block}
 (() => {
 'use strict';
 const $ = s => document.querySelector(s);
-const app = $('#app'), stage = $('#stage'), frame = $('#frame'), cv = $('#cv'), layer = $('#layer'), video = $('#cam');
+const app = $('#app'), stage = $('#stage'), frame = $('#frame'), cv = $('#cv'), ov = $('#ov'), layer = $('#layer'), video = $('#cam');
 const ctx = cv.getContext('2d');
 
 /* ---------- constants ---------- */
@@ -288,7 +291,11 @@ const IDEAS = [
 ];
 
 /* ---------- state ---------- */
-const DEF = {layout:'top',type:'mid',safe:true,grid:false,labels:true,mirror:true,delay:3,limit:0,look:'natural',quality:1080,facing:'user'};
+const DEF = {layout:'top',type:'mid',safe:true,grid:false,labels:true,mirror:true,delay:3,limit:0,look:'natural',quality:1080,facing:'user',frame:'wide'};
+const isWide = () => S.frame === 'wide';
+const AR = () => isWide() ? 3/4 : 9/16;
+const VBW = () => isWide() ? 133.33 : 100;
+const OX = () => isWide() ? 16.67 : 0;
 let S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('brollframer') || '{}')); } catch(e){}
 for (const k in S) if (!(k in DEF)) delete S[k];
@@ -360,7 +367,15 @@ function renderOverlay(){
     m += txt(g.cx, g.y0 - 2.2 * Math.max(g.s, .6), 't-you', 'YOU', 'middle');
     m += txt(g.cx + ew + 1.5, ey + 1, 't-you', 'EYES');
   }
-  layer.innerHTML = m;
+  let out = `<g transform="translate(${OX()} 0)">${m}</g>`;
+  if (isWide()){
+    const x2 = OX() + 100;
+    out = `<rect x="0" y="0" width="${OX()}" height="${H}" fill="rgba(0,0,0,.5)"/><rect x="${x2}" y="0" width="${n2(VBW() - x2)}" height="${H}" fill="rgba(0,0,0,.5)"/>`
+        + `<path d="M${OX()} 0V${H}M${x2} 0V${H}" stroke="#fff" stroke-opacity=".7" stroke-width="1.2" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>` + out;
+    if (S.labels) out += `<text x="8" y="88" class="t-you" text-anchor="middle" transform="rotate(-90 8 88)">OUTSIDE REEL</text><text x="${n2(VBW() - 8)}" y="88" class="t-you" text-anchor="middle" transform="rotate(90 ${n2(VBW() - 8)} 88)">OUTSIDE REEL</text>`;
+  }
+  ov.setAttribute('viewBox', `0 0 ${VBW()} ${H}`);
+  layer.innerHTML = out;
 }
 
 /* ---------- controls UI ---------- */
@@ -399,14 +414,15 @@ function sync(){
 function fit(){
   const r = stage.getBoundingClientRect(), pad = 6;
   const aw = Math.max(r.width - pad*2, 80), ah = Math.max(r.height - pad*2, 120);
-  let w = aw, h = w * 16 / 9;
-  if (h > ah){ h = ah; w = h * 9 / 16; }
+  const ar = AR();
+  let w = aw, h = w / ar;
+  if (h > ah){ h = ah; w = h * ar; }
   frame.style.width = Math.floor(w) + 'px';
-  frame.style.height = Math.floor(w * 16 / 9) + 'px';
+  frame.style.height = Math.floor(w / ar) + 'px';
 }
 function setQuality(){
-  const big = S.quality === 1080;
-  cv.width = big ? 1080 : 720; cv.height = big ? 1920 : 1280;
+  const base = S.quality === 1080 ? 1080 : 720;
+  cv.width = base; cv.height = Math.round(base / AR() / 2) * 2;
 }
 
 /* ---------- draw loop ---------- */
@@ -439,9 +455,11 @@ async function startCamera(){
     throw Object.assign(new Error('no-media'), {name:'NoMedia'});
   }
   stopStream();
-  stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:S.facing}, width:{ideal:1080}, height:{ideal:1920}, frameRate:{ideal:30}}});
+  const hh = isWide() ? 1440 : 1920;
+  stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:S.facing}, width:{ideal:1080}, height:{ideal:hh}, frameRate:{ideal:30}}});
   video.srcObject = stream;
   try { await video.play(); } catch(e){}
+  try { const st = stream.getVideoTracks()[0].getSettings(); $('#camInfo').textContent = `Camera is sending ${st.width} × ${st.height}.`; } catch(e){}
   previewOnly = false;
   grabWake();
 }
@@ -531,8 +549,8 @@ function finishRecording(){
   const type = (rec && rec.mimeType) || 'video/webm';
   const blob = new Blob(chunks, {type});
   const ext = type.includes('mp4') ? 'mp4' : 'webm';
-  const th = document.createElement('canvas'); th.width = 180; th.height = 320;
-  th.getContext('2d').drawImage(cv, 0, 0, 180, 320);
+  const th = document.createElement('canvas'); th.width = 180; th.height = Math.round(180 * cv.height / cv.width);
+  th.getContext('2d').drawImage(cv, 0, 0, th.width, th.height);
   const clip = {blob, url:URL.createObjectURL(blob), dur, ext, thumb:th.toDataURL('image/jpeg', .7), name:`broll-${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.${ext}`};
   clips.unshift(clip);
   app.classList.remove('is-rec'); $('#recbadge').hidden = true;
@@ -586,8 +604,9 @@ function bind(){
   document.querySelectorAll('.seg[data-key]').forEach(sg => sg.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return;
     const key = sg.dataset.key; S[key] = sg.dataset.num ? Number(b.dataset.v) : b.dataset.v;
-    if (key === 'quality' && !(rec && rec.state === 'recording')) setQuality();
+    if ((key === 'quality' || key === 'frame') && !(rec && rec.state === 'recording')){ setQuality(); fit(); }
     sync();
+    if (key === 'frame' && stream){ try { await startCamera(); } catch(err){ toast('Could not restart camera'); } }
     if (key === 'facing' && stream){ try { await startCamera(); } catch(err){ toast('Could not switch camera'); } }
   }));
   document.querySelectorAll('[data-toggle]').forEach(b => b.addEventListener('click', () => { S[b.dataset.toggle] = !S[b.dataset.toggle]; sync(); }));
