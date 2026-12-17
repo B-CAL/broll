@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0b0c0e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="B-roll Framer">
+<title>B-roll Framer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap">
+<style>
+/* Layout concept: a 9:16 viewfinder fills the screen; the guides (where to stand, where text goes, where Instagram covers the picture) sit on top of it, and the controls stay at the thumb. */
+:root{
+  --bg:#0b0c0e; --s1:#15171b; --s2:#1f2227; --line:rgba(255,255,255,.1);
+  --fg:#eceae4; --mute:#8e929a; --rec:#ff453a; --zone:#ffc65c; --ig:#ff6b6b;
+  --ui:'Manrope',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:var(--ui);overscroll-behavior:none}
+body{position:fixed;inset:0;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+svg{display:block}
+
+#app{height:100%;display:flex;flex-direction:column}
+
+/* top bar */
+.top{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px;
+  padding-top:max(10px,env(safe-area-inset-top,0px));padding-bottom:4px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  transition:opacity .25s}
+.label{text-align:center;font-size:13px;font-weight:700;letter-spacing:.01em;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{height:38px;padding:0 14px;border-radius:999px;background:var(--s2);font-size:13px;font-weight:700;display:inline-flex;align-items:center;gap:7px}
+.icons{display:flex;gap:8px}
+.icon-btn{width:40px;height:40px;border-radius:50%;background:var(--s2);display:grid;place-items:center}
+
+/* viewfinder */
+.stage{flex:1;min-height:0;display:grid;place-items:center;padding:4px 0}
+.frame{position:relative;border-radius:18px;overflow:hidden;background:#000;box-shadow:0 0 0 1px var(--line);width:200px;height:355px}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block}
+#ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#ov text{font-family:var(--ui);font-weight:800;font-size:3px;letter-spacing:.35px;paint-order:stroke;stroke:rgba(0,0,0,.55);stroke-width:.7px}
+#ov .t-zone{fill:var(--zone)} #ov .t-ig{fill:#ffb3b3} #ov .t-you{fill:#fff}
+#ov .under *{fill:none;stroke:rgba(0,0,0,.45);stroke-width:3.5px;vector-effect:non-scaling-stroke}
+#ov .over *{fill:rgba(255,255,255,.2);stroke:#fff;stroke-width:1.5px;stroke-dasharray:6 4;vector-effect:non-scaling-stroke}
+.count{position:absolute;inset:0;display:grid;place-items:center;font-size:min(34vw,150px);font-weight:800;text-shadow:0 4px 30px rgba(0,0,0,.55);pointer-events:none}
+.recbadge{position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;gap:8px;align-items:center;
+  background:rgba(0,0,0,.6);padding:6px 12px;border-radius:999px;font-variant-numeric:tabular-nums;font-weight:800;font-size:14px}
+.recbadge i{width:9px;height:9px;border-radius:50%;background:var(--rec);animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.25}}
+
+/* controls */
+.controls{display:grid;gap:8px;padding-top:6px;
+  padding-bottom:max(12px,env(safe-area-inset-bottom,0px));
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.layouts{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;transition:opacity .25s}
+.layouts button{height:56px;border-radius:12px;background:var(--s1);display:grid;justify-items:center;align-content:center;gap:3px;
+  font-size:11px;font-weight:700;color:var(--mute);border:1px solid transparent;min-width:0}
+.layouts button[aria-checked=true]{background:var(--s2);color:var(--fg);border-color:rgba(255,255,255,.3)}
+.types{display:grid;grid-template-columns:repeat(4,1fr);background:var(--s1);border-radius:12px;padding:3px;transition:opacity .25s}
+.types button{height:34px;border-radius:9px;font-size:13px;font-weight:700;color:var(--mute)}
+.types button[aria-checked=true]{background:var(--fg);color:#0b0c0e}
+.capture{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;height:86px}
+.clip-btn{justify-self:start;position:relative;width:54px;height:54px;border-radius:13px;background:var(--s1) center/cover no-repeat;border:1px solid var(--line);display:grid;place-items:center;font-weight:800;font-size:13px;color:var(--mute)}
+.clip-btn b{position:absolute;top:-6px;right:-6px;min-width:20px;height:20px;border-radius:10px;background:var(--fg);color:#0b0c0e;font-size:11px;display:grid;place-items:center;padding:0 5px}
+.rec{width:74px;height:74px;border-radius:50%;border:4px solid #fff;display:grid;place-items:center}
+.rec span{width:54px;height:54px;border-radius:50%;background:var(--rec);transition:all .2s}
+.is-rec .rec span{width:28px;height:28px;border-radius:8px}
+.delay-btn{justify-self:end}
+.is-rec .top,.is-rec .layouts,.is-rec .types,.is-rec .clip-btn,.is-rec .delay-btn{opacity:0;pointer-events:none}
+
+/* sheets */
+.backdrop{position:fixed;inset:0;background:rgba(0,0,0,.6);opacity:0;pointer-events:none;transition:opacity .25s;z-index:20}
+.backdrop.on{opacity:1;pointer-events:auto}
+.sheet{position:fixed;left:0;right:0;bottom:0;margin:0 auto;max-width:560px;max-height:84%;overflow:auto;z-index:21;
+  background:var(--s1);border-radius:22px 22px 0 0;border:1px solid var(--line);border-bottom:0;
+  padding:10px max(16px,env(safe-area-inset-left,0px)) max(18px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-right,0px));
+  transform:translateY(105%);transition:transform .28s cubic-bezier(.2,.8,.2,1);visibility:hidden}
+.sheet.on{transform:none;visibility:visible}
+.grab{width:38px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 12px}
+.sheet h2{margin:0 0 12px;font-size:18px;letter-spacing:-.01em}
+.field{display:grid;gap:7px;margin-bottom:14px}
+.field>label,.field>.lab{font-size:12px;font-weight:700;color:var(--mute);letter-spacing:.06em;text-transform:uppercase}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{height:38px;padding:0 14px;border-radius:10px;background:var(--s2);font-size:13px;font-weight:700;color:var(--mute);flex:1 1 auto}
+.seg button[aria-checked=true]{background:var(--fg);color:#0b0c0e}
+.switch{display:flex;align-items:center;justify-content:space-between;height:46px;border-top:1px solid var(--line);font-size:14px;font-weight:600;width:100%;text-align:left}
+.switch i{width:44px;height:26px;border-radius:13px;background:var(--s2);position:relative;transition:background .2s;flex:none}
+.switch i::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--mute);transition:all .2s}
+.switch[aria-checked=true] i{background:var(--fg)}
+.switch[aria-checked=true] i::after{left:21px;background:#0b0c0e}
+.primary{height:50px;border-radius:14px;background:var(--fg);color:#0b0c0e;font-weight:800;font-size:15px;width:100%}
+.secondary{height:50px;border-radius:14px;background:var(--s2);font-weight:700;font-size:15px;width:100%}
+.btns{display:grid;gap:8px;margin-top:6px}
+.btns.two{grid-template-columns:1fr 1fr}
+
+.ideas{display:grid;gap:8px;margin:0 0 12px;padding:0;list-style:none}
+.idea{width:100%;text-align:left;background:var(--s2);border-radius:14px;padding:12px 14px;display:grid;gap:3px}
+.idea strong{font-size:15px}
+.idea span{font-size:13px;color:var(--mute);line-height:1.4}
+.idea em{font-style:normal;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--zone)}
+.tips{font-size:13px;color:var(--mute);line-height:1.5;margin:0}
+.rv{width:100%;max-height:52vh;border-radius:14px;background:#000;display:block;margin:0 auto 10px;aspect-ratio:9/16;object-fit:contain}
+.meta{font-size:12px;color:var(--mute);text-align:center;margin:0 0 10px;font-variant-numeric:tabular-nums}
+.clips{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.clips button{position:relative;aspect-ratio:9/16;border-radius:12px;background:var(--s2) center/cover no-repeat;border:1px solid var(--line)}
+.clips span{position:absolute;left:6px;bottom:6px;font-size:11px;font-weight:800;background:rgba(0,0,0,.6);padding:2px 7px;border-radius:8px;font-variant-numeric:tabular-nums}
+.empty{color:var(--mute);font-size:14px;margin:6px 0 14px}
+
+.toast{position:fixed;left:50%;bottom:calc(190px + env(safe-area-inset-bottom,0px));transform:translate(-50%,10px);background:var(--fg);color:#0b0c0e;padding:10px 16px;border-radius:12px;
+  font-weight:700;font-size:13px;opacity:0;pointer-events:none;transition:all .25s;z-index:40;max-width:86vw;text-align:center}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+
+/* start screen */
+.start{position:fixed;inset:0;z-index:50;display:grid;align-content:center;justify-items:center;gap:22px;
+  padding:max(28px,env(safe-area-inset-top,0px)) max(24px,env(safe-area-inset-right,0px)) max(28px,env(safe-area-inset-bottom,0px)) max(24px,env(safe-area-inset-left,0px));
+  background:radial-gradient(120% 80% at 50% 0%,#1d2029 0%,var(--bg) 60%);overflow:auto}
+.start>*{width:100%;max-width:420px}
+.start h1{margin:0;font-size:clamp(30px,9vw,42px);line-height:1.05;letter-spacing:-.03em;font-weight:800;text-wrap:balance}
+.start p{margin:0;color:var(--mute);font-size:15px;line-height:1.5}
+.legend{display:grid;gap:12px}
+.legend div{display:grid;grid-template-columns:44px 1fr;gap:14px;align-items:center;font-size:14px;font-weight:600}
+.legend svg{width:44px;height:44px}
+.note{font-size:13px;line-height:1.5;color:#ffb3a8;background:rgba(255,69,58,.1);border:1px solid rgba(255,69,58,.3);border-radius:12px;padding:10px 12px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <button class="pill" id="btnIdeas" aria-label="Shot ideas">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>Ideas
+    </button>
+    <div class="label" id="label">Text above · Waist up</div>
+    <div class="icons">
+      <button class="icon-btn" id="btnFlip" aria-label="Switch camera">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3l-2-2H9L7 7H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1z"/><path d="M9.5 13a2.7 2.7 0 0 1 4.6-1.6M14.5 13a2.7 2.7 0 0 1-4.6 1.6M14.2 10.8v.8h-.8M9.8 15.2v-.8h.8"/></svg>
+      </button>
+      <button class="icon-btn" id="btnSettings" aria-label="Settings">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="stage" id="stage">
+    <div class="frame" id="frame">
+      <canvas id="cv" width="1080" height="1920"></canvas>
+      <svg id="ov" viewBox="0 0 100 177.78" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <pattern id="hatch" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <line x1="0" y1="0" x2="0" y2="3.2" stroke="#ff6b6b" stroke-opacity=".5" stroke-width=".9"/>
+          </pattern>
+        </defs>
+        <g id="layer"></g>
+      </svg>
+      <div class="count" id="count" hidden></div>
+      <div class="recbadge" id="recbadge" hidden><i></i><span id="rt">0:00</span></div>
+    </div>
+  </main>
+
+  <footer class="controls">
+    <div class="layouts" id="layoutRow" role="radiogroup" aria-label="Text position"></div>
+    <div class="types" id="typeRow" role="radiogroup" aria-label="How much of you is in frame"></div>
+    <div class="capture">
+      <button class="clip-btn" id="btnClips" aria-label="Your clips"><span id="clipIcon">0</span><b id="clipCount" hidden>0</b></button>
+      <button class="rec" id="btnRec" aria-label="Record"><span></span></button>
+      <button class="pill delay-btn" id="btnDelay" aria-label="Timer delay">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg><span id="delayTxt">3s</span>
+      </button>
+    </div>
+  </footer>
+</div>
+
+<video id="cam" playsinline muted autoplay style="position:fixed;width:1px;height:1px;opacity:0;pointer-events:none"></video>
+
+<div class="backdrop" id="backdrop"></div>
+
+<section class="sheet" id="sheetSettings" role="dialog" aria-label="Settings">
+  <div class="grab"></div>
+  <h2>Settings</h2>
+  <div class="field"><span class="lab">Timer before recording</span>
+    <div class="seg" data-key="delay" data-num="1"><button data-v="0">Off</button><button data-v="3">3s</button><button data-v="10">10s</button></div></div>
+  <div class="field"><span class="lab">Stop automatically</span>
+    <div class="seg" data-key="limit" data-num="1"><button data-v="0">Off</button><button data-v="10">10s</button><button data-v="15">15s</button><button data-v="30">30s</button></div></div>
+  <div class="field" id="lookField"><span class="lab">Look</span>
+    <div class="seg" data-key="look"><button data-v="natural">Natural</button><button data-v="film">Film</button><button data-v="moody">Moody</button><button data-v="golden">Golden</button><button data-v="mono">Mono</button></div></div>
+  <div class="field"><span class="lab">Quality</span>
+    <div class="seg" data-key="quality" data-num="1"><button data-v="720">720p</button><button data-v="1080">1080p</button></div></div>
+  <div class="field"><span class="lab">Camera</span>
+    <div class="seg" data-key="facing"><button data-v="user">Front</button><button data-v="environment">Back</button></div></div>
+  <button class="switch" data-toggle="safe" role="switch">Show Instagram safe zones<i></i></button>
+  <button class="switch" data-toggle="grid" role="switch">Thirds grid<i></i></button>
+  <button class="switch" data-toggle="labels" role="switch">Guide labels<i></i></button>
+  <button class="switch" data-toggle="mirror" role="switch">Mirror front camera (preview and clip)<i></i></button>
+  <div class="btns"><button class="primary" data-close>Done</button></div>
+</section>
+
+<section class="sheet" id="sheetIdeas" role="dialog" aria-label="Shot ideas">
+  <div class="grab"></div>
+  <h2>Shot ideas</h2>
+  <ul class="ideas" id="ideaList"></ul>
+  <p class="tips">Hold each shot 8 to 15 seconds. Move slowly. Stay still for a second at the start and end so cuts are easy. Sunrise and sunset light does most of the work.</p>
+  <div class="btns"><button class="secondary" data-close>Close</button></div>
+</section>
+
+<section class="sheet" id="sheetClips" role="dialog" aria-label="Clips">
+  <div class="grab"></div>
+  <h2>Clips from this session</h2>
+  <p class="empty" id="clipsEmpty">Nothing recorded yet.</p>
+  <div class="clips" id="clipGrid"></div>
+  <p class="tips" style="margin-top:12px">Clips live in this page only. Save each one to your phone before you close it.</p>
+  <div class="btns"><button class="secondary" data-close>Close</button></div>
+</section>
+
+<section class="sheet" id="sheetReview" role="dialog" aria-label="Review clip">
+  <div class="grab"></div>
+  <video class="rv" id="rv" playsinline controls loop muted></video>
+  <p class="meta" id="rvMeta"></p>
+  <div class="btns">
+    <button class="primary" id="btnSave">Save to phone</button>
+    <div class="btns two" style="margin-top:0"><button class="secondary" id="btnRetake">Delete</button><button class="secondary" data-close>Keep shooting</button></div>
+  </div>
+</section>
+
+<section class="start" id="start">
+  <h1>Frame yourself for text-ready B-roll.</h1>
+  <p>Pick where your words will go, then stand inside the outline. You get clean vertical clips with room left for text.</p>
+  <div class="legend">
+    <div><svg viewBox="0 0 44 44"><ellipse cx="22" cy="13" rx="5" ry="6.4" fill="rgba(255,255,255,.2)" stroke="#fff" stroke-width="1.5" stroke-dasharray="4 3"/><path d="M10 40c0-9 5-16 12-16s12 7 12 16z" fill="rgba(255,255,255,.2)" stroke="#fff" stroke-width="1.5" stroke-dasharray="4 3"/></svg>Where your head and body go</div>
+    <div><svg viewBox="0 0 44 44"><rect x="4" y="9" width="36" height="26" rx="4" fill="rgba(255,198,92,.1)" stroke="#ffc65c" stroke-width="1.5" stroke-dasharray="5 4"/></svg>Space kept empty for your text</div>
+    <div><svg viewBox="0 0 44 44"><defs><pattern id="h2" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" stroke="#ff6b6b" stroke-opacity=".7" stroke-width="1.4"/></pattern></defs><rect x="4" y="9" width="36" height="26" rx="4" fill="url(#h2)" stroke="rgba(255,107,107,.6)"/></svg>Where Instagram buttons cover the video</div>
+  </div>
+  <div class="note" id="startNote" hidden></div>
+  <div class="btns">
+    <button class="primary" id="btnStart">Start camera</button>
+    <button class="secondary" id="btnPreview">Try the guides without a camera</button>
+  </div>
+</section>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(() => {
+'use strict';
+const $ = s => document.querySelector(s);
+const app = $('#app'), stage = $('#stage'), frame = $('#frame'), cv = $('#cv'), layer = $('#layer'), video = $('#cam');
+const ctx = cv.getContext('2d');
+
+/* ---------- constants ---------- */
+const H = 177.78, TOP = 25, BOT = 139, MIN_Z = 32, GAP = 6;
+const TYPES = {
+  close:{name:'Close', desc:'Head and shoulders', s:2.6, vis:40,  yb:178},
+  mid:  {name:'Mid',   desc:'Waist up',            s:1.8, vis:56,  yb:178},
+  full: {name:'Full',  desc:'Full body',           s:.9,  vis:101, yb:150},
+  far:  {name:'Wide',  desc:'Far away',            s:.5,  vis:101, yb:150}
+};
+const LAYOUTS = {
+  top:   {name:'Text top',    long:'Text above'},
+  bottom:{name:'Text bottom', long:'Text below'},
+  subjL: {name:'Text right',  long:'Text on the right'},
+  subjR: {name:'Text left',   long:'Text on the left'}
+};
+const LOOKS = {
+  natural:'none',
+  film:'contrast(1.08) saturate(.82) sepia(.18) brightness(1.02)',
+  moody:'contrast(1.22) saturate(.65) brightness(.88)',
+  golden:'sepia(.35) saturate(1.25) brightness(1.04) contrast(1.05)',
+  mono:'grayscale(1) contrast(1.18)'
+};
+const IDEAS = [
+  {n:'Walk away',        l:'top',   t:'full',  tip:'Film from behind as you walk down an empty street or path. Start still, then go.'},
+  {n:'Turn to the lens', l:'top',   t:'close', tip:'Face away, then turn slowly and hold eye contact for a beat.'},
+  {n:'Skyline stare',    l:'top',   t:'far',   tip:'Stand still, back to the camera, looking over a city or water. Let the wind move your clothes.'},
+  {n:'Window light',     l:'subjL', t:'mid',   tip:'Sit by a window and look out. Soft side light is enough.'},
+  {n:'Journal and coffee',l:'bottom',t:'mid',  tip:'Write, sip, pause. Keep your head near the top so the lower third stays open.'},
+  {n:'Gym reset',        l:'subjR', t:'mid',   tip:'Chalk up, tie your shoes, breathe before the set.'},
+  {n:'Stairs climb',     l:'subjL', t:'full',  tip:'Shoot from below or beside and let the stairs lead the eye.'},
+  {n:'Pacing with intent',l:'bottom',t:'full', tip:'Slow walk, hands in pockets or holding a drink, looking down then up.'},
+  {n:'Ledge or bench',   l:'subjR', t:'far',   tip:'Sit small in a big space. Wide empty frame, long hold.'},
+  {n:'Dawn run',         l:'top',   t:'far',   tip:'Jog through frame or toward the sun while it is still low.'},
+  {n:'Car window',       l:'subjL', t:'close', tip:'Side profile, passing light, no talking.'}
+];
+
+/* ---------- state ---------- */
+const DEF = {layout:'top',type:'mid',safe:true,grid:false,labels:true,mirror:true,delay:3,limit:0,look:'natural',quality:1080,facing:'user'};
+let S = Object.assign({}, DEF);
+try { Object.assign(S, JSON.parse(localStorage.getItem('brollframer') || '{}')); } catch(e){}
+for (const k in S) if (!(k in DEF)) delete S[k];
+const save = () => { try { localStorage.setItem('brollframer', JSON.stringify(S)); } catch(e){} };
+
+const FILTER_OK = (() => { try { return 'filter' in document.createElement('canvas').getContext('2d'); } catch(e){ return false; } })();
+let stream = null, previewOnly = false, rec = null, chunks = [], recStart = 0, timerInt = 0, counting = false, cancelCount = false;
+let clips = [], current = null, audioCtx = null, wakeLock = null;
+
+/* ---------- silhouette ---------- */
+const half = [[-3.6,13.5],[-4,15.2],[-11,16.8],[-14.6,19.5],[-17.2,24],[-18.8,36],[-19.6,49],[-18.6,51.2],[-15.8,51.2],[-14.6,37],[-12.2,29],[-11.8,40],[-11.2,53],[-11.8,62],[-10.8,80],[-10.2,97.5],[-10.6,100],[-1.2,100],[-.9,57]];
+const pts = half.concat(half.slice().reverse().map(([x,y]) => [-x,y]));
+function smooth(p){
+  const n = p.length, mid = (a,b) => [(a[0]+b[0])/2,(a[1]+b[1])/2], f = v => v.map(x => +x.toFixed(2)).join(' ');
+  let d = 'M' + f(mid(p[n-1],p[0]));
+  for (let i = 0; i < n; i++) d += ' Q' + f(p[i]) + ' ' + f(mid(p[i],p[(i+1)%n]));
+  return d + 'Z';
+}
+const BODY = smooth(pts);
+const FIG = `<ellipse cx="0" cy="7.4" rx="5.6" ry="7.2"/><path d="${BODY}"/>`;
+
+/* ---------- layout maths (frame units: 100 wide, 177.78 tall) ---------- */
+function compute(layout, type){
+  const t = TYPES[type], VIS = t.vis;
+  let s = t.s;
+  if (layout === 'top'){
+    s = Math.min(s, (t.yb - (TOP + MIN_Z + GAP)) / VIS);
+    const y0 = t.yb - VIS * s;
+    return {s, cx:50, y0, zone:{x:8, y:TOP, w:84, h:y0 - GAP - TOP}};
+  }
+  if (layout === 'bottom'){
+    const y0 = TOP + 4;
+    s = Math.min(s, (BOT - MIN_Z - GAP - y0) / VIS);
+    const yEnd = y0 + VIS * s;
+    return {s, cx:50, y0, zone:{x:8, y:yEnd + GAP, w:84, h:BOT - yEnd - GAP}};
+  }
+  s = Math.min(s, 1.05);
+  const hw = 19.6 * s, y0 = TOP + (BOT - TOP - VIS * s) / 2;
+  const zy = TOP + 8, zh = BOT - TOP - 16;
+  if (layout === 'subjL'){
+    const cx = 10 + hw, zx = cx + hw + 4;
+    return {s, cx, y0, zone:{x:zx, y:zy, w:84 - zx, h:zh}};
+  }
+  const cx = 84 - hw, zw = (cx - hw) - 4 - 8;
+  return {s, cx, y0, zone:{x:8, y:zy, w:zw, h:zh}};
+}
+const n2 = v => +v.toFixed(2);
+function txt(x, y, cls, s, anchor){ return `<text x="${n2(x)}" y="${n2(y)}" class="${cls}"${anchor?` text-anchor="${anchor}"`:''}>${s}</text>`; }
+
+function renderOverlay(){
+  const g = compute(S.layout, S.type), t = TYPES[S.type], z = g.zone;
+  let m = '';
+  if (S.safe){
+    m += `<rect x="0" y="0" width="100" height="${TOP}" fill="url(#hatch)"/>`;
+    m += `<rect x="0" y="${BOT}" width="100" height="${n2(H - BOT)}" fill="url(#hatch)"/>`;
+    m += `<rect x="84" y="95" width="16" height="${BOT - 95}" fill="url(#hatch)"/>`;
+    if (S.labels){ m += txt(50, 14, 't-ig', 'INSTAGRAM UI', 'middle') + txt(50, 160, 't-ig', 'CAPTION AND BUTTONS', 'middle'); }
+  }
+  if (S.grid){
+    m += `<path d="M33.33 0V${H}M66.67 0V${H}M0 59.26H100M0 118.52H100" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
+  }
+  m += `<rect x="${n2(z.x)}" y="${n2(z.y)}" width="${n2(z.w)}" height="${n2(Math.max(z.h,0))}" rx="1.6" fill="rgba(255,198,92,.09)" stroke="#ffc65c" stroke-width="1.5" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>`;
+  if (S.labels) m += txt(z.x + 2.6, z.y + 5.4, 't-zone', 'TEXT SPACE');
+  m += `<clipPath id="cl"><rect x="-40" y="-10" width="80" height="${t.vis + 10}"/></clipPath>`;
+  m += `<g transform="translate(${n2(g.cx)} ${n2(g.y0)}) scale(${n2(g.s)})" clip-path="url(#cl)"><g class="under">${FIG}</g><g class="over">${FIG}</g></g>`;
+  const ey = g.y0 + 7.4 * g.s, ew = 8.6 * g.s;
+  m += `<line x1="${n2(g.cx - ew)}" x2="${n2(g.cx + ew)}" y1="${n2(ey)}" y2="${n2(ey)}" stroke="#fff" stroke-opacity=".75" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
+  if (S.labels){
+    m += txt(g.cx, g.y0 - 2.2 * Math.max(g.s, .6), 't-you', 'YOU', 'middle');
+    m += txt(g.cx + ew + 1.5, ey + 1, 't-you', 'EYES');
+  }
+  layer.innerHTML = m;
+}
+
+/* ---------- controls UI ---------- */
+function layoutIcon(id){
+  const rect = '<rect x="1.5" y="1.5" width="21" height="37" rx="4" fill="none" stroke="currentColor" stroke-opacity=".55"/>';
+  const person = (cx, cy, k) => `<circle cx="${cx}" cy="${cy}" r="${3*k}" fill="currentColor"/><path d="M${cx-6*k} ${cy+13*k}c0-6 3-9 ${6*k}-9s${6*k} 3 ${6*k} 9z" fill="currentColor"/>`;
+  const lines = (x, y, w, n) => Array.from({length:n}, (_,i) => `<rect x="${x}" y="${y+i*3.6}" width="${i===n-1?w*.65:w}" height="1.8" rx=".9" fill="#ffc65c"/>`).join('');
+  let inner = '';
+  if (id === 'top') inner = lines(5,6,14,3) + person(12,25,1);
+  if (id === 'bottom') inner = person(12,9,1) + lines(5,27,14,3);
+  if (id === 'subjL') inner = person(8,20,.8) + lines(14,13,7,4);
+  if (id === 'subjR') inner = person(16,20,.8) + lines(3,13,7,4);
+  return `<svg width="24" height="40" viewBox="0 0 24 40" style="height:26px;width:auto">${rect}${inner}</svg>`;
+}
+function buildControls(){
+  $('#layoutRow').innerHTML = Object.keys(LAYOUTS).map(k => `<button role="radio" data-layout="${k}">${layoutIcon(k)}<span>${LAYOUTS[k].name}</span></button>`).join('');
+  $('#typeRow').innerHTML = Object.keys(TYPES).map(k => `<button role="radio" data-type="${k}">${TYPES[k].name}</button>`).join('');
+  $('#ideaList').innerHTML = IDEAS.map((d,i) => `<li><button class="idea" data-idea="${i}"><em>${LAYOUTS[d.l].long} · ${TYPES[d.t].desc}</em><strong>${d.n}</strong><span>${d.tip}</span></button></li>`).join('');
+}
+function sync(){
+  document.querySelectorAll('[data-layout]').forEach(b => b.setAttribute('aria-checked', b.dataset.layout === S.layout));
+  document.querySelectorAll('[data-type]').forEach(b => b.setAttribute('aria-checked', b.dataset.type === S.type));
+  document.querySelectorAll('.seg[data-key]').forEach(sg => {
+    const key = sg.dataset.key;
+    sg.querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', String(S[key]) === b.dataset.v));
+  });
+  document.querySelectorAll('[data-toggle]').forEach(b => b.setAttribute('aria-checked', !!S[b.dataset.toggle]));
+  $('#label').textContent = `${LAYOUTS[S.layout].long} · ${TYPES[S.type].name}`;
+  $('#delayTxt').textContent = S.delay ? S.delay + 's' : 'Off';
+  $('#lookField').hidden = !FILTER_OK;
+  renderOverlay();
+  save();
+}
+
+/* ---------- sizing ---------- */
+function fit(){
+  const r = stage.getBoundingClientRect(), pad = 6;
+  const aw = Math.max(r.width - pad*2, 80), ah = Math.max(r.height - pad*2, 120);
+  let w = aw, h = w * 16 / 9;
+  if (h > ah){ h = ah; w = h * 9 / 16; }
+  frame.style.width = Math.floor(w) + 'px';
+  frame.style.height = Math.floor(w * 16 / 9) + 'px';
+}
+function setQuality(){
+  const big = S.quality === 1080;
+  cv.width = big ? 1080 : 720; cv.height = big ? 1920 : 1280;
+}
+
+/* ---------- draw loop ---------- */
+function mirrored(){ return S.mirror && S.facing === 'user'; }
+function draw(){
+  const W = cv.width, Hh = cv.height;
+  ctx.save();
+  ctx.filter = FILTER_OK ? (LOOKS[S.look] || 'none') : 'none';
+  if (stream && video.readyState >= 2 && video.videoWidth){
+    const vw = video.videoWidth, vh = video.videoHeight, cr = W / Hh;
+    let sw, sh;
+    if (vw / vh > cr){ sh = vh; sw = vh * cr; } else { sw = vw; sh = vw / cr; }
+    if (mirrored()){ ctx.translate(W, 0); ctx.scale(-1, 1); }
+    ctx.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, W, Hh);
+  } else if (previewOnly){
+    const g = ctx.createLinearGradient(0, 0, 0, Hh);
+    g.addColorStop(0, '#1b2236'); g.addColorStop(.55, '#5b4a52'); g.addColorStop(.8, '#c08a68'); g.addColorStop(1, '#e8b887');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, Hh);
+  } else {
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, Hh);
+  }
+  ctx.restore();
+  requestAnimationFrame(draw);
+}
+
+/* ---------- camera ---------- */
+function stopStream(){ if (stream){ stream.getTracks().forEach(t => t.stop()); stream = null; } }
+async function startCamera(){
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    throw Object.assign(new Error('no-media'), {name:'NoMedia'});
+  }
+  stopStream();
+  stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:S.facing}, width:{ideal:1080}, height:{ideal:1920}, frameRate:{ideal:30}}});
+  video.srcObject = stream;
+  try { await video.play(); } catch(e){}
+  previewOnly = false;
+  grabWake();
+}
+async function grabWake(){ try { if (navigator.wakeLock && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch(e){} }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && (stream || previewOnly)) grabWake(); });
+
+function showStartError(err){
+  const note = $('#startNote');
+  let msg;
+  if (err && err.name === 'NoMedia') msg = 'This page was opened as a local file, and phones only allow the camera on a secure (https) address. Put the file on free hosting such as Netlify Drop or GitHub Pages, then open that link on your phone.';
+  else if (err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) msg = 'Camera access was blocked. Allow the camera for this site in your browser settings, then reload the page.';
+  else if (err && err.name === 'NotFoundError') msg = 'No camera was found on this device.';
+  else msg = 'The camera could not start. Close other apps that use it and try again.';
+  note.textContent = msg; note.hidden = false;
+}
+
+/* ---------- sheets / toast ---------- */
+let openSheet = null;
+function showSheet(id){
+  closeSheets();
+  const el = document.getElementById(id);
+  el.classList.add('on'); $('#backdrop').classList.add('on'); openSheet = el;
+}
+function closeSheets(){
+  document.querySelectorAll('.sheet.on').forEach(s => s.classList.remove('on'));
+  $('#backdrop').classList.remove('on'); openSheet = null;
+  const rv = $('#rv'); if (rv && !rv.paused) rv.pause();
+}
+let toastT = 0;
+function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2400); }
+
+/* ---------- recording ---------- */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function beep(freq){
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.frequency.value = freq; g.gain.value = .12; o.connect(g); g.connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + .12);
+  } catch(e){}
+}
+function pickMime(){
+  if (!window.MediaRecorder) return '';
+  const list = ['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
+  return list.find(t => MediaRecorder.isTypeSupported(t)) || '';
+}
+const fmt = s => `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+
+async function onRecord(){
+  if (rec && rec.state === 'recording'){ stopRecording(); return; }
+  if (counting){ cancelCount = true; return; }
+  if (!stream){ toast('Start the camera to record'); return; }
+  if (!window.MediaRecorder || !cv.captureStream){ toast('This browser cannot record video'); return; }
+  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume && audioCtx.resume(); } catch(e){}
+  if (S.delay){
+    counting = true; cancelCount = false; app.classList.add('is-rec');
+    const c = $('#count'); c.hidden = false;
+    for (let i = S.delay; i > 0 && !cancelCount; i--){ c.textContent = i; beep(i === 1 ? 880 : 660); await sleep(1000); }
+    c.hidden = true; counting = false; app.classList.remove('is-rec');
+    if (cancelCount){ cancelCount = false; return; }
+  }
+  startRecording();
+}
+function startRecording(){
+  const mime = pickMime();
+  const bps = S.quality === 1080 ? 9e6 : 5e6;
+  const out = cv.captureStream(30);
+  try { rec = new MediaRecorder(out, mime ? {mimeType:mime, videoBitsPerSecond:bps} : {videoBitsPerSecond:bps}); }
+  catch(e){ try { rec = new MediaRecorder(out); } catch(e2){ toast('Recording is not supported here'); return; } }
+  chunks = [];
+  rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  rec.onstop = finishRecording;
+  rec.start(250);
+  recStart = performance.now();
+  app.classList.add('is-rec');
+  $('#recbadge').hidden = false; $('#rt').textContent = '0:00';
+  timerInt = setInterval(() => {
+    const el = (performance.now() - recStart) / 1000;
+    $('#rt').textContent = fmt(el);
+    if (S.limit && el >= S.limit) stopRecording();
+  }, 200);
+}
+function stopRecording(){ if (rec && rec.state === 'recording') rec.stop(); }
+function finishRecording(){
+  clearInterval(timerInt);
+  const dur = (performance.now() - recStart) / 1000;
+  const type = (rec && rec.mimeType) || 'video/webm';
+  const blob = new Blob(chunks, {type});
+  const ext = type.includes('mp4') ? 'mp4' : 'webm';
+  const th = document.createElement('canvas'); th.width = 180; th.height = 320;
+  th.getContext('2d').drawImage(cv, 0, 0, 180, 320);
+  const clip = {blob, url:URL.createObjectURL(blob), dur, ext, thumb:th.toDataURL('image/jpeg', .7), name:`broll-${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.${ext}`};
+  clips.unshift(clip);
+  app.classList.remove('is-rec'); $('#recbadge').hidden = true;
+  updateClipBtn();
+  openReview(clip);
+}
+function updateClipBtn(){
+  const b = $('#btnClips'), n = clips.length;
+  $('#clipCount').hidden = !n; $('#clipCount').textContent = n;
+  $('#clipIcon').textContent = n ? '' : '0';
+  b.style.backgroundImage = n ? `url(${clips[0].thumb})` : '';
+}
+function openReview(clip){
+  current = clip;
+  const rv = $('#rv'); rv.src = clip.url; rv.muted = true;
+  $('#rvMeta').textContent = `${fmt(clip.dur)} · ${(clip.blob.size/1048576).toFixed(1)} MB · ${clip.ext.toUpperCase()}`;
+  showSheet('sheetReview');
+  rv.play().catch(() => {});
+}
+async function saveClip(){
+  if (!current) return;
+  const file = new File([current.blob], current.name, {type:current.blob.type});
+  if (navigator.canShare && navigator.canShare({files:[file]})){
+    try { await navigator.share({files:[file]}); return; }
+    catch(e){ if (e && e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = current.url; a.download = current.name;
+  document.body.appendChild(a); a.click(); a.remove();
+  toast('Saved to your downloads');
+}
+function deleteClip(){
+  if (!current) return;
+  URL.revokeObjectURL(current.url);
+  clips = clips.filter(c => c !== current); current = null;
+  updateClipBtn(); closeSheets();
+}
+function buildClipGrid(){
+  const g = $('#clipGrid');
+  $('#clipsEmpty').hidden = clips.length > 0;
+  g.innerHTML = clips.map((c,i) => `<button data-clip="${i}" style="background-image:url(${c.thumb})" aria-label="Open clip ${i+1}"><span>${fmt(c.dur)}</span></button>`).join('');
+}
+
+/* ---------- events ---------- */
+function bind(){
+  $('#layoutRow').addEventListener('click', e => { const b = e.target.closest('[data-layout]'); if (b){ S.layout = b.dataset.layout; sync(); } });
+  $('#typeRow').addEventListener('click', e => { const b = e.target.closest('[data-type]'); if (b){ S.type = b.dataset.type; sync(); } });
+  $('#ideaList').addEventListener('click', e => {
+    const b = e.target.closest('[data-idea]'); if (!b) return;
+    const d = IDEAS[+b.dataset.idea]; S.layout = d.l; S.type = d.t; sync(); closeSheets(); toast(d.n + ': ' + d.tip);
+  });
+  document.querySelectorAll('.seg[data-key]').forEach(sg => sg.addEventListener('click', async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const key = sg.dataset.key; S[key] = sg.dataset.num ? Number(b.dataset.v) : b.dataset.v;
+    if (key === 'quality' && !(rec && rec.state === 'recording')) setQuality();
+    sync();
+    if (key === 'facing' && stream){ try { await startCamera(); } catch(err){ toast('Could not switch camera'); } }
+  }));
+  document.querySelectorAll('[data-toggle]').forEach(b => b.addEventListener('click', () => { S[b.dataset.toggle] = !S[b.dataset.toggle]; sync(); }));
+  document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeSheets));
+  $('#backdrop').addEventListener('click', closeSheets);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheets(); });
+  $('#btnSettings').addEventListener('click', () => showSheet('sheetSettings'));
+  $('#btnIdeas').addEventListener('click', () => showSheet('sheetIdeas'));
+  $('#btnClips').addEventListener('click', () => { buildClipGrid(); showSheet('sheetClips'); });
+  $('#clipGrid').addEventListener('click', e => { const b = e.target.closest('[data-clip]'); if (b) openReview(clips[+b.dataset.clip]); });
+  $('#btnFlip').addEventListener('click', async () => {
+    S.facing = S.facing === 'user' ? 'environment' : 'user'; sync();
+    if (stream){ try { await startCamera(); } catch(err){ toast('Could not switch camera'); } }
+  });
+  $('#btnDelay').addEventListener('click', () => { S.delay = S.delay === 0 ? 3 : S.delay === 3 ? 10 : 0; sync(); toast(S.delay ? `Recording starts after ${S.delay} seconds` : 'No timer'); });
+  $('#btnRec').addEventListener('click', onRecord);
+  $('#btnSave').addEventListener('click', saveClip);
+  $('#btnRetake').addEventListener('click', deleteClip);
+  $('#btnStart').addEventListener('click', async () => {
+    $('#startNote').hidden = true;
+    try { await startCamera(); $('#start').hidden = true; }
+    catch(err){ showStartError(err); }
+  });
+  $('#btnPreview').addEventListener('click', () => { previewOnly = true; $('#start').hidden = true; grabWake(); });
+  new ResizeObserver(fit).observe(stage);
+  window.addEventListener('resize', fit);
+}
+
+buildControls(); bind(); setQuality(); fit(); sync(); updateClipBtn(); requestAnimationFrame(draw);
+window.__brollTest = {S, compute, TYPES, LAYOUTS};
+})();
+</script>
+</body>
+</html>
