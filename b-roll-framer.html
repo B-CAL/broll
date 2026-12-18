@@ -1,643 +1,1343 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<meta name="theme-color" content="#0b0c0e">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="B-roll Framer">
-<title>B-roll Framer</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap">
-<style>
-/* Layout concept: a 9:16 viewfinder fills the screen; the guides (where to stand, where text goes, where Instagram covers the picture) sit on top of it, and the controls stay at the thumb. */
-:root{
-  --bg:#0b0c0e; --s1:#15171b; --s2:#1f2227; --line:rgba(255,255,255,.1);
-  --fg:#eceae4; --mute:#8e929a; --rec:#ff453a; --zone:#ffc65c; --ig:#ff6b6b;
-  --ui:'Manrope',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
-  color-scheme:dark;
-}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-[hidden]{display:none!important}
-html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:var(--ui);overscroll-behavior:none}
-body{position:fixed;inset:0;overflow:hidden}
-button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation}
-button:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
-svg{display:block}
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>B-Roll Framer - Shot Analyzer</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #000; color: #fff; overflow: hidden;
+            touch-action: manipulation;
+        }
+        #camera-view, #preview-container {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100vh;
+            object-fit: cover;
+            background: #000;
+        }
+        #camera-view { display: none; }
+        #preview-container { display: none; }
 
-#app{height:100%;display:flex;flex-direction:column}
+        canvas.overlay {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
 
-/* top bar */
-.top{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px;
-  padding-top:max(10px,env(safe-area-inset-top,0px));padding-bottom:4px;
-  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
-  transition:opacity .25s}
-.label{text-align:center;font-size:13px;font-weight:700;letter-spacing:.01em;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pill{height:38px;padding:0 14px;border-radius:999px;background:var(--s2);font-size:13px;font-weight:700;display:inline-flex;align-items:center;gap:7px}
-.icons{display:flex;gap:8px}
-.icon-btn{width:40px;height:40px;border-radius:50%;background:var(--s2);display:grid;place-items:center}
+        /* TOP BAR */
+        .top-bar {
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            height: 120px;
+            background: linear-gradient(to bottom, rgba(0,0,0,0.85), transparent);
+            z-index: 20;
+            padding: 8px 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .top-row {
+            display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+        }
+        .btn {
+            background: rgba(255,255,255,0.9);
+            color: #000;
+            border: none;
+            border-radius: 8px;
+            padding: 10px 14px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            backdrop-filter: blur(4px);
+            white-space: nowrap;
+        }
+        .btn.primary { background: #007aff; color: #fff; }
+        .btn.danger { background: #ff3b30; color: #fff; }
+        .btn.active { background: #007aff; color: #fff; }
+        .btn.ghost { background: rgba(255,255,255,0.2); color: #fff; }
+        .spacer { flex: 1; }
 
-/* viewfinder */
-.stage{flex:1;min-height:0;display:grid;place-items:center;padding:4px 0}
-.frame{position:relative;border-radius:18px;overflow:hidden;background:#000;box-shadow:0 0 0 1px var(--line);width:200px;height:355px}
-#cv{position:absolute;inset:0;width:100%;height:100%;display:block}
-#ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-#ov text{font-family:var(--ui);font-weight:800;font-size:3px;letter-spacing:.35px;paint-order:stroke;stroke:rgba(0,0,0,.55);stroke-width:.7px}
-#ov .t-zone{fill:var(--zone)} #ov .t-ig{fill:#ffb3b3} #ov .t-you{fill:#fff}
-#ov .under *{fill:none;stroke:rgba(0,0,0,.45);stroke-width:3.5px;vector-effect:non-scaling-stroke}
-#ov .over *{fill:rgba(255,255,255,.2);stroke:#fff;stroke-width:1.5px;stroke-dasharray:6 4;vector-effect:non-scaling-stroke}
-.count{position:absolute;inset:0;display:grid;place-items:center;font-size:min(34vw,150px);font-weight:800;text-shadow:0 4px 30px rgba(0,0,0,.55);pointer-events:none}
-.recbadge{position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;gap:8px;align-items:center;
-  background:rgba(0,0,0,.6);padding:6px 12px;border-radius:999px;font-variant-numeric:tabular-nums;font-weight:800;font-size:14px}
-.recbadge i{width:9px;height:9px;border-radius:50%;background:var(--rec);animation:blink 1s infinite}
-@keyframes blink{50%{opacity:.25}}
+        /* TABS */
+        .tab-bar {
+            display: flex;
+            background: rgba(0,0,0,0.6);
+            border-radius: 8px;
+            padding: 4px;
+        }
+        .tab {
+            flex: 1;
+            padding: 8px 12px;
+            background: transparent;
+            border: none;
+            color: #aaa;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            border-radius: 6px;
+        }
+        .tab.active { background: #007aff; color: #fff; }
 
-/* controls */
-.controls{display:grid;gap:8px;padding-top:6px;
-  padding-bottom:max(12px,env(safe-area-inset-bottom,0px));
-  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
-.layouts{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;transition:opacity .25s}
-.layouts button{height:56px;border-radius:12px;background:var(--s1);display:grid;justify-items:center;align-content:center;gap:3px;
-  font-size:11px;font-weight:700;color:var(--mute);border:1px solid transparent;min-width:0}
-.layouts button[aria-checked=true]{background:var(--s2);color:var(--fg);border-color:rgba(255,255,255,.3)}
-.types{display:grid;grid-template-columns:repeat(4,1fr);background:var(--s1);border-radius:12px;padding:3px;transition:opacity .25s}
-.types button{height:34px;border-radius:9px;font-size:13px;font-weight:700;color:var(--mute)}
-.types button[aria-checked=true]{background:var(--fg);color:#0b0c0e}
-.capture{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;height:86px}
-.clip-btn{justify-self:start;position:relative;width:54px;height:54px;border-radius:13px;background:var(--s1) center/cover no-repeat;border:1px solid var(--line);display:grid;place-items:center;font-weight:800;font-size:13px;color:var(--mute)}
-.clip-btn b{position:absolute;top:-6px;right:-6px;min-width:20px;height:20px;border-radius:10px;background:var(--fg);color:#0b0c0e;font-size:11px;display:grid;place-items:center;padding:0 5px}
-.rec{width:74px;height:74px;border-radius:50%;border:4px solid #fff;display:grid;place-items:center}
-.rec span{width:54px;height:54px;border-radius:50%;background:var(--rec);transition:all .2s}
-.is-rec .rec span{width:28px;height:28px;border-radius:8px}
-.delay-btn{justify-self:end}
-.is-rec .top,.is-rec .layouts,.is-rec .types,.is-rec .clip-btn,.is-rec .delay-btn{opacity:0;pointer-events:none}
+        /* BOTTOM CONTROLS */
+        .controls {
+            position: absolute;
+            bottom: 0; left: 0; right: 0;
+            height: 200px;
+            background: linear-gradient(transparent 50%, rgba(0,0,0,0.95));
+            padding: 16px;
+            padding-top: 80px;
+            z-index: 20;
+        }
+        .control-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+            gap: 10px;
+        }
+        .ctrl-group {
+            display: flex; flex-direction: column; gap: 4px;
+        }
+        .ctrl-group label { font-size: 11px; opacity: 0.7; text-transform: uppercase; letter-spacing: 0.5px; }
+        .ctrl-group select, .ctrl-group .btn-toggle {
+            background: #1a1a1a;
+            border: 1px solid #333;
+            color: #fff;
+            border-radius: 8px;
+            padding: 10px 12px;
+            font-size: 14px;
+        }
+        .ctrl-group .btn-toggle { cursor: pointer; text-align: center; }
+        .ctrl-group .btn-toggle.active { background: #007aff; border-color: #007aff; }
 
-/* sheets */
-.backdrop{position:fixed;inset:0;background:rgba(0,0,0,.6);opacity:0;pointer-events:none;transition:opacity .25s;z-index:20}
-.backdrop.on{opacity:1;pointer-events:auto}
-.sheet{position:fixed;left:0;right:0;bottom:0;margin:0 auto;max-width:560px;max-height:84%;overflow:auto;z-index:21;
-  background:var(--s1);border-radius:22px 22px 0 0;border:1px solid var(--line);border-bottom:0;
-  padding:10px max(16px,env(safe-area-inset-left,0px)) max(18px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-right,0px));
-  transform:translateY(105%);transition:transform .28s cubic-bezier(.2,.8,.2,1);visibility:hidden}
-.sheet.on{transform:none;visibility:visible}
-.grab{width:38px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 12px}
-.sheet h2{margin:0 0 12px;font-size:18px;letter-spacing:-.01em}
-.field{display:grid;gap:7px;margin-bottom:14px}
-.field>label,.field>.lab{font-size:12px;font-weight:700;color:var(--mute);letter-spacing:.06em;text-transform:uppercase}
-.seg{display:flex;flex-wrap:wrap;gap:6px}
-.seg button{height:38px;padding:0 14px;border-radius:10px;background:var(--s2);font-size:13px;font-weight:700;color:var(--mute);flex:1 1 auto}
-.seg button[aria-checked=true]{background:var(--fg);color:#0b0c0e}
-.switch{display:flex;align-items:center;justify-content:space-between;height:46px;border-top:1px solid var(--line);font-size:14px;font-weight:600;width:100%;text-align:left}
-.switch i{width:44px;height:26px;border-radius:13px;background:var(--s2);position:relative;transition:background .2s;flex:none}
-.switch i::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--mute);transition:all .2s}
-.switch[aria-checked=true] i{background:var(--fg)}
-.switch[aria-checked=true] i::after{left:21px;background:#0b0c0e}
-.primary{height:50px;border-radius:14px;background:var(--fg);color:#0b0c0e;font-weight:800;font-size:15px;width:100%}
-.secondary{height:50px;border-radius:14px;background:var(--s2);font-weight:700;font-size:15px;width:100%}
-.btns{display:grid;gap:8px;margin-top:6px}
-.btns.two{grid-template-columns:1fr 1fr}
+        .record-row {
+            display: flex; gap: 10px; margin-top: 8px;
+        }
+        .record-btn {
+            flex: 1;
+            padding: 14px;
+            border: none;
+            border-radius: 12px;
+            font-size: 16px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .record-btn.recording { background: #ff3b30; color: #fff; animation: pulse 1s infinite; }
+        .record-btn.ready { background: #34c759; color: #fff; }
+        .record-btn.idle { background: #333; color: #888; }
+        @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.6; } }
 
-.ideas{display:grid;gap:8px;margin:0 0 12px;padding:0;list-style:none}
-.idea{width:100%;text-align:left;background:var(--s2);border-radius:14px;padding:12px 14px;display:grid;gap:3px}
-.idea strong{font-size:15px}
-.idea span{font-size:13px;color:var(--mute);line-height:1.4}
-.idea em{font-style:normal;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--zone)}
-.tips{font-size:13px;color:var(--mute);line-height:1.5;margin:0}
-.rv{width:100%;max-height:52vh;border-radius:14px;background:#000;display:block;margin:0 auto 10px;aspect-ratio:9/16;object-fit:contain}
-.meta{font-size:12px;color:var(--mute);text-align:center;margin:0 0 10px;font-variant-numeric:tabular-nums}
-.clips{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.clips button{position:relative;aspect-ratio:9/16;border-radius:12px;background:var(--s2) center/cover no-repeat;border:1px solid var(--line)}
-.clips span{position:absolute;left:6px;bottom:6px;font-size:11px;font-weight:800;background:rgba(0,0,0,.6);padding:2px 7px;border-radius:8px;font-variant-numeric:tabular-nums}
-.empty{color:var(--mute);font-size:14px;margin:6px 0 14px}
+        /* GUIDANCE OVERLAY */
+        #guidance-overlay {
+            position: absolute;
+            top: 120px; left: 0; right: 0;
+            height: calc(100vh - 320px);
+            pointer-events: none;
+            z-index: 15;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 16px;
+        }
+        .guidance-card {
+            background: rgba(0,0,0,0.9);
+            border-radius: 16px;
+            padding: 20px 28px;
+            max-width: 90%;
+            text-align: center;
+            border-left: 4px solid #007aff;
+            transform: translateY(0);
+            transition: transform 0.2s, opacity 0.2s;
+        }
+        .guidance-card.hidden { opacity: 0; transform: translateY(-20px); pointer-events: none; }
+        .guidance-card.warning { border-color: #ff9f0a; }
+        .guidance-card.error { border-color: #ff3b30; }
+        .guidance-card.success { border-color: #34c759; }
+        .guidance-title { font-size: 18px; font-weight: 700; margin-bottom: 8px; }
+        .guidance-text { font-size: 15px; opacity: 0.9; line-height: 1.4; }
+        .guidance-metric {
+            display: flex; gap: 20px; margin-top: 12px;
+            justify-content: center; flex-wrap: wrap;
+        }
+        .metric {
+            background: rgba(255,255,255,0.1);
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-size: 13px;
+        }
+        .metric-value { font-weight: 700; font-size: 16px; color: #007aff; }
 
-.toast{position:fixed;left:50%;bottom:calc(190px + env(safe-area-inset-bottom,0px));transform:translate(-50%,10px);background:var(--fg);color:#0b0c0e;padding:10px 16px;border-radius:12px;
-  font-weight:700;font-size:13px;opacity:0;pointer-events:none;transition:all .25s;z-index:40;max-width:86vw;text-align:center}
-.toast.on{opacity:1;transform:translate(-50%,0)}
+        /* SHOT BREAKDOWN PANEL */
+        #shot-panel {
+            position: fixed;
+            top: 0; right: -100%;
+            width: 340px;
+            height: 100vh;
+            background: #0a0a0a;
+            z-index: 100;
+            transition: right 0.3s ease;
+            overflow-y: auto;
+            padding: 16px;
+            border-left: 1px solid #222;
+        }
+        #shot-panel.open { right: 0; }
+        #shot-panel h2 { font-size: 18px; margin-bottom: 16px; display: flex; align-items: center; gap: 8px; }
+        .shot-item {
+            background: #151515;
+            border-radius: 12px;
+            padding: 14px;
+            margin-bottom: 12px;
+            border-left: 3px solid #333;
+        }
+        .shot-item.current { border-color: #007aff; background: #1a1a2e; }
+        .shot-header {
+            display: flex; align-items: center; gap: 8px; margin-bottom: 10px;
+        }
+        .shot-badge {
+            background: #007aff; color: #fff;
+            padding: 2px 8px; border-radius: 4px;
+            font-size: 11px; font-weight: 600;
+        }
+        .shot-name { flex: 1; font-weight: 600; font-size: 14px; }
+        .shot-meta { font-size: 12px; opacity: 0.7; margin-top: 8px; }
+        .shot-detail {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+            font-size: 12px; margin-top: 8px; padding-top: 8px; border-top: 1px solid #222;
+        }
+        .shot-detail span:first-child { opacity: 0.6; }
+        .shot-detail span:last-child { font-weight: 500; }
+        .apply-shot-btn {
+            width: 100%; margin-top: 10px;
+            padding: 10px; background: #007aff; color: #fff;
+            border: none; border-radius: 8px; font-weight: 600; cursor: pointer;
+        }
 
-/* start screen */
-.start{position:fixed;inset:0;z-index:50;display:grid;align-content:center;justify-items:center;gap:22px;
-  padding:max(28px,env(safe-area-inset-top,0px)) max(24px,env(safe-area-inset-right,0px)) max(28px,env(safe-area-inset-bottom,0px)) max(24px,env(safe-area-inset-left,0px));
-  background:radial-gradient(120% 80% at 50% 0%,#1d2029 0%,var(--bg) 60%);overflow:auto}
-.start>*{width:100%;max-width:420px}
-.start h1{margin:0;font-size:clamp(30px,9vw,42px);line-height:1.05;letter-spacing:-.03em;font-weight:800;text-wrap:balance}
-.start p{margin:0;color:var(--mute);font-size:15px;line-height:1.5}
-.legend{display:grid;gap:12px}
-.legend div{display:grid;grid-template-columns:44px 1fr;gap:14px;align-items:center;font-size:14px;font-weight:600}
-.legend svg{width:44px;height:44px}
-.note{font-size:13px;line-height:1.5;color:#ffb3a8;background:rgba(255,69,58,.1);border:1px solid rgba(255,69,58,.3);border-radius:12px;padding:10px 12px}
-@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-</style>
+        /* VIDEO UPLOAD */
+        #upload-panel {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.95);
+            z-index: 200;
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            padding: 20px;
+        }
+        #upload-panel.hidden { display: none; }
+        .upload-zone {
+            border: 2px dashed #333;
+            border-radius: 16px;
+            padding: 40px;
+            text-align: center;
+            max-width: 400px;
+            width: 100%;
+            transition: border-color 0.2s;
+        }
+        .upload-zone.drag { border-color: #007aff; background: rgba(0,122,255,0.1); }
+        .upload-icon { font-size: 48px; margin-bottom: 16px; }
+        .upload-text { font-size: 16px; opacity: 0.8; }
+        .upload-hint { font-size: 12px; opacity: 0.5; margin-top: 8px; }
+
+        /* ANALYSIS PROGRESS */
+        #analysis-panel {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.95);
+            z-index: 200;
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            padding: 20px;
+        }
+        #analysis-panel.hidden { display: none; }
+        .progress-ring {
+            width: 100px; height: 100px;
+            transform: rotate(-90deg);
+        }
+        .progress-ring-bg { fill: none; stroke: #222; stroke-width: 8; }
+        .progress-ring-fill { fill: none; stroke: #007aff; stroke-width: 8; stroke-linecap: round; transition: stroke-dashoffset 0.3s; }
+        .analysis-status { margin-top: 20px; font-size: 16px; text-align: center; }
+        .analysis-steps { margin-top: 16px; font-size: 13px; opacity: 0.7; }
+        .analysis-step { padding: 4px 0; }
+        .analysis-step.done { color: #34c759; }
+        .analysis-step.current { color: #007aff; font-weight: 500; }
+
+        /* COUNTDOWN */
+        #countdown-overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.9);
+            z-index: 150;
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+        }
+        #countdown-overlay.hidden { display: none; }
+        #countdown-number {
+            font-size: 120px;
+            font-weight: 700;
+            color: #fff;
+            text-shadow: 0 0 40px rgba(0,122,255,0.5);
+        }
+        #countdown-text { margin-top: 16px; font-size: 18px; opacity: 0.8; }
+
+        /* SETTINGS */
+        .setting-row { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid #222; }
+        .setting-label { display: flex; flex-direction: column; gap: 2px; }
+        .setting-label small { font-size: 11px; opacity: 0.6; }
+        .toggle-switch {
+            width: 52px; height: 28px;
+            background: #333; border-radius: 14px;
+            position: relative; cursor: pointer;
+        }
+        .toggle-switch.on { background: #007aff; }
+        .toggle-switch::after {
+            content: ''; position: absolute;
+            top: 2px; left: 2px;
+            width: 24px; height: 24px;
+            background: #fff; border-radius: 50%;
+            transition: left 0.2s;
+        }
+        .toggle-switch.on::after { left: 26px; }
+
+        /* LOOK GRADE PREVIEW */
+        .look-preview {
+            display: flex; gap: 8px; overflow-x: auto; padding: 4px 0;
+        }
+        .look-chip {
+            flex: 0 0 auto;
+            padding: 8px 16px;
+            background: #1a1a1a;
+            border: 1px solid #333;
+            border-radius: 20px;
+            font-size: 13px;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .look-chip.active { background: #007aff; border-color: #007aff; }
+    </style>
 </head>
 <body>
-<div id="app">
-  <header class="top">
-    <button class="pill" id="btnIdeas" aria-label="Shot ideas">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>Ideas
-    </button>
-    <div class="label" id="label">Text above · Waist up</div>
-    <div class="icons">
-      <button class="icon-btn" id="btnFlip" aria-label="Switch camera">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3l-2-2H9L7 7H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1z"/><path d="M9.5 13a2.7 2.7 0 0 1 4.6-1.6M14.5 13a2.7 2.7 0 0 1-4.6 1.6M14.2 10.8v.8h-.8M9.8 15.2v-.8h.8"/></svg>
-      </button>
-      <button class="icon-btn" id="btnSettings" aria-label="Settings">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
-      </button>
+    <!-- CAMERA & PREVIEW -->
+    <video id="camera-view" autoplay playsinline muted></video>
+    <video id="preview-container" preload="metadata" controls style="display:none;"></video>
+    <canvas id="overlay-canvas" class="overlay"></canvas>
+    <canvas id="face-canvas" class="overlay" style="display:none;"></canvas>
+
+    <!-- GUIDANCE OVERLAY -->
+    <div id="guidance-overlay">
+        <div id="guidance-card" class="guidance-card hidden">
+            <div class="guidance-title" id="guidance-title">Positioning</div>
+            <div class="guidance-text" id="guidance-text">Align your face with the guide</div>
+            <div class="guidance-metric">
+                <div class="metric">Face <span class="metric-value" id="face-size">--</span>%</div>
+                <div class="metric">Eye Line <span class="metric-value" id="eye-line">--</span>%</div>
+                <div class="metric">Center <span class="metric-value" id="center-offset">--</span>%</div>
+            </div>
+        </div>
     </div>
-  </header>
 
-  <main class="stage" id="stage">
-    <div class="frame" id="frame">
-      <canvas id="cv" width="1080" height="1920"></canvas>
-      <svg id="ov" viewBox="0 0 100 177.78" preserveAspectRatio="none" aria-hidden="true">
-        <defs>
-          <pattern id="hatch" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <line x1="0" y1="0" x2="0" y2="3.2" stroke="#ff6b6b" stroke-opacity=".5" stroke-width=".9"/>
-          </pattern>
-        </defs>
-        <g id="layer"></g>
-      </svg>
-      <div class="count" id="count" hidden></div>
-      <div class="recbadge" id="recbadge" hidden><i></i><span id="rt">0:00</span></div>
+    <!-- TOP BAR -->
+    <div class="top-bar">
+        <div class="top-row">
+            <button class="btn ghost" id="upload-btn">📤 Upload Video</button>
+            <button class="btn ghost" id="shot-panel-btn">📋 Shots</button>
+            <div class="spacer"></div>
+            <button class="btn primary" id="analyze-btn" style="display:none;">Analyze</button>
+        </div>
+        <div class="tab-bar">
+            <button class="tab active" data-tab="capture">Capture</button>
+            <button class="tab" data-tab="guide">Guide</button>
+            <button class="tab" data-tab="settings">Settings</button>
+        </div>
     </div>
-  </main>
 
-  <footer class="controls">
-    <div class="layouts" id="layoutRow" role="radiogroup" aria-label="Text position"></div>
-    <div class="types" id="typeRow" role="radiogroup" aria-label="How much of you is in frame"></div>
-    <div class="capture">
-      <button class="clip-btn" id="btnClips" aria-label="Your clips"><span id="clipIcon">0</span><b id="clipCount" hidden>0</b></button>
-      <button class="rec" id="btnRec" aria-label="Record"><span></span></button>
-      <button class="pill delay-btn" id="btnDelay" aria-label="Timer delay">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg><span id="delayTxt">3s</span>
-      </button>
+    <!-- CAPTURE TAB CONTENT -->
+    <div id="tab-capture" class="tab-content">
+        <div class="controls">
+            <div class="control-grid">
+                <div class="ctrl-group">
+                    <label>Countdown</label>
+                    <select id="countdown-select">
+                        <option value="3">3 sec</option>
+                        <option value="10">10 sec</option>
+                    </select>
+                </div>
+                <div class="ctrl-group">
+                    <label>Framing</label>
+                    <button class="btn-toggle" id="framing-toggle">Wide-full-view</button>
+                </div>
+                <div class="ctrl-group">
+                    <label>Resolution</label>
+                    <select id="resolution-select">
+                        <option value="720">720p</option>
+                        <option value="1080" selected>1080p</option>
+                    </select>
+                </div>
+                <div class="ctrl-group">
+                    <label>Camera</label>
+                    <button class="btn-toggle" id="camera-switch">📷 Front</button>
+                </div>
+            </div>
+            <div class="record-row">
+                <button class="record-btn idle" id="record-btn" disabled>● READY</button>
+                <button class="record-btn idle" id="stop-btn" style="display:none;">■ STOP</button>
+            </div>
+        </div>
     </div>
-  </footer>
-</div>
 
-<video id="cam" playsinline muted autoplay style="position:fixed;width:1px;height:1px;opacity:0;pointer-events:none"></video>
+    <!-- GUIDE TAB CONTENT -->
+    <div id="tab-guide" class="tab-content" style="display:none;">
+        <div style="padding: 16px; height: calc(100vh - 120px); overflow-y: auto;">
+            <h3 style="margin-bottom: 16px; font-size: 16px;">🎯 Shot Guidance</h3>
+            <div id="guide-content">
+                <p style="opacity: 0.6; text-align: center; padding: 40px 0;">Upload a reference video to get shot-by-shot guidance</p>
+            </div>
+        </div>
+    </div>
 
-<div class="backdrop" id="backdrop"></div>
+    <!-- SETTINGS TAB CONTENT -->
+    <div id="tab-settings" class="tab-content" style="display:none;">
+        <div style="padding: 16px;">
+            <h3 style="margin-bottom: 16px; font-size: 16px;">⚙️ Settings</h3>
+            <div class="setting-row">
+                <div class="setting-label"><strong>Face Tracking</strong><small>Real-time face detection for guidance</small></div>
+                <div class="toggle-switch" id="face-tracking-toggle"></div>
+            </div>
+            <div class="setting-row">
+                <div class="setting-label"><strong>Pose Tracking</strong><small>Body pose estimation (MediaPipe)</small></div>
+                <div class="toggle-switch" id="pose-tracking-toggle"></div>
+            </div>
+            <div class="setting-row">
+                <div class="setting-label"><strong>Show Guides</strong><small>Composition overlays (head, text, safe zones)</small></div>
+                <div class="toggle-switch on" id="show-guides-toggle"></div>
+            </div>
+            <div class="setting-row">
+                <div class="setting-label"><strong>Mirror Front</strong><small>Mirror front camera preview</small></div>
+                <div class="toggle-switch on" id="mirror-front-toggle"></div>
+            </div>
+            <div class="setting-row">
+                <div class="setting-label"><strong>Audio Recording</strong><small>Record audio with video</small></div>
+                <div class="toggle-switch" id="audio-toggle"></div>
+            </div>
+            <h4 style="margin: 20px 0 12px; opacity: 0.7;">Look Grade</h4>
+            <div class="look-preview" id="look-preview">
+                <div class="look-chip active" data-look="film">Film</div>
+                <div class="look-chip" data-look="moody">Moody</div>
+                <div class="look-chip" data-look="golden">Golden</div>
+                <div class="look-chip" data-look="mono">Mono</div>
+            </div>
+        </div>
+    </div>
 
-<section class="sheet" id="sheetSettings" role="dialog" aria-label="Settings">
-  <div class="grab"></div>
-  <h2>Settings</h2>
-  <div class="field"><span class="lab">Framing</span>
-    <div class="seg" data-key="frame"><button data-v="wide">Wide (full view)</button><button data-v="tall">Tall 9:16 (zoomed)</button></div>
-    <p class="tips" id="camInfo" style="margin:0">Wide records everything the camera sees. Keep yourself between the dashed lines for a 9:16 Reel.</p></div>
-  <div class="field"><span class="lab">Timer before recording</span>
-    <div class="seg" data-key="delay" data-num="1"><button data-v="0">Off</button><button data-v="3">3s</button><button data-v="10">10s</button></div></div>
-  <div class="field"><span class="lab">Stop automatically</span>
-    <div class="seg" data-key="limit" data-num="1"><button data-v="0">Off</button><button data-v="10">10s</button><button data-v="15">15s</button><button data-v="30">30s</button></div></div>
-  <div class="field" id="lookField"><span class="lab">Look</span>
-    <div class="seg" data-key="look"><button data-v="natural">Natural</button><button data-v="film">Film</button><button data-v="moody">Moody</button><button data-v="golden">Golden</button><button data-v="mono">Mono</button></div></div>
-  <div class="field"><span class="lab">Quality</span>
-    <div class="seg" data-key="quality" data-num="1"><button data-v="720">720p</button><button data-v="1080">1080p</button></div></div>
-  <div class="field"><span class="lab">Camera</span>
-    <div class="seg" data-key="facing"><button data-v="user">Front</button><button data-v="environment">Back</button></div></div>
-  <button class="switch" data-toggle="safe" role="switch">Show Instagram safe zones<i></i></button>
-  <button class="switch" data-toggle="grid" role="switch">Thirds grid<i></i></button>
-  <button class="switch" data-toggle="labels" role="switch">Guide labels<i></i></button>
-  <button class="switch" data-toggle="mirror" role="switch">Mirror front camera (preview and clip)<i></i></button>
-  <div class="btns"><button class="primary" data-close>Done</button></div>
-</section>
+    <!-- SHOT PANEL -->
+    <div id="shot-panel">
+        <h2>📋 <span id="shot-count">0</span> Shots</h2>
+        <div id="shots-container"></div>
+    </div>
 
-<section class="sheet" id="sheetIdeas" role="dialog" aria-label="Shot ideas">
-  <div class="grab"></div>
-  <h2>Shot ideas</h2>
-  <ul class="ideas" id="ideaList"></ul>
-  <p class="tips">Hold each shot 8 to 15 seconds. Move slowly. Stay still for a second at the start and end so cuts are easy. Sunrise and sunset light does most of the work.</p>
-  <div class="btns"><button class="secondary" data-close>Close</button></div>
-</section>
+    <!-- UPLOAD PANEL -->
+    <div id="upload-panel">
+        <div class="upload-zone" id="upload-zone">
+            <div class="upload-icon">🎬</div>
+            <div class="upload-text">Drop reference video here</div>
+            <div class="upload-hint">or tap to browse • MP4, MOV • 10-60 sec recommended</div>
+            <input type="file" id="video-input" accept="video/*" style="display:none;">
+        </div>
+    </div>
 
-<section class="sheet" id="sheetClips" role="dialog" aria-label="Clips">
-  <div class="grab"></div>
-  <h2>Clips from this session</h2>
-  <p class="empty" id="clipsEmpty">Nothing recorded yet.</p>
-  <div class="clips" id="clipGrid"></div>
-  <p class="tips" style="margin-top:12px">Clips live in this page only. Save each one to your phone before you close it.</p>
-  <div class="btns"><button class="secondary" data-close>Close</button></div>
-</section>
+    <!-- ANALYSIS PANEL -->
+    <div id="analysis-panel">
+        <svg class="progress-ring">
+            <circle class="progress-ring-bg" cx="50" cy="50" r="46"></circle>
+            <circle class="progress-ring-fill" cx="50" cy="50" r="46" stroke-dasharray="289" stroke-dashoffset="289"></circle>
+        </svg>
+        <div class="analysis-status" id="analysis-status">Analyzing video...</div>
+        <div class="analysis-steps" id="analysis-steps"></div>
+    </div>
 
-<section class="sheet" id="sheetReview" role="dialog" aria-label="Review clip">
-  <div class="grab"></div>
-  <video class="rv" id="rv" playsinline controls loop muted></video>
-  <p class="meta" id="rvMeta"></p>
-  <div class="btns">
-    <button class="primary" id="btnSave">Save to phone</button>
-    <div class="btns two" style="margin-top:0"><button class="secondary" id="btnRetake">Delete</button><button class="secondary" data-close>Keep shooting</button></div>
-  </div>
-</section>
+    <!-- COUNTDOWN -->
+    <div id="countdown-overlay" class="hidden">
+        <div id="countdown-number">3</div>
+        <div id="countdown-text">Get ready</div>
+    </div>
 
-<section class="start" id="start">
-  <h1>Frame yourself for text-ready B-roll.</h1>
-  <p>Pick where your words will go, then stand inside the outline. You get clean vertical clips with room left for text.</p>
-  <div class="legend">
-    <div><svg viewBox="0 0 44 44"><ellipse cx="22" cy="13" rx="5" ry="6.4" fill="rgba(255,255,255,.2)" stroke="#fff" stroke-width="1.5" stroke-dasharray="4 3"/><path d="M10 40c0-9 5-16 12-16s12 7 12 16z" fill="rgba(255,255,255,.2)" stroke="#fff" stroke-width="1.5" stroke-dasharray="4 3"/></svg>Where your head and body go</div>
-    <div><svg viewBox="0 0 44 44"><rect x="4" y="9" width="36" height="26" rx="4" fill="rgba(255,198,92,.1)" stroke="#ffc65c" stroke-width="1.5" stroke-dasharray="5 4"/></svg>Space kept empty for your text</div>
-    <div><svg viewBox="0 0 44 44"><defs><pattern id="h2" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" stroke="#ff6b6b" stroke-opacity=".7" stroke-width="1.4"/></pattern></defs><rect x="4" y="9" width="36" height="26" rx="4" fill="url(#h2)" stroke="rgba(255,107,107,.6)"/></svg>Where Instagram buttons cover the video</div>
-  </div>
-  <div class="note" id="startNote" hidden></div>
-  <div class="btns">
-    <button class="primary" id="btnStart">Start camera</button>
-    <button class="secondary" id="btnPreview">Try the guides without a camera</button>
-  </div>
-</section>
+    <!-- MEDIAPIPE SCRIPTS -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3/camera_utils.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_detection@0.4/face_detection.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5/pose.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils@0.3/drawing_utils.js"></script>
 
-<div class="toast" id="toast" role="status"></div>
+    <script>
+        // ============ STATE ============
+        const state = {
+            stream: null,
+            facingMode: 'user',
+            recording: false,
+            mediaRecorder: null,
+            recordedChunks: [],
+            currentShot: null,
+            shots: [],
+            faceDetection: null,
+            poseDetection: null,
+            guidesEnabled: true,
+            faceTrackingEnabled: true,
+            poseTrackingEnabled: false,
+            mirrorFront: true,
+            lookGrade: 'film',
+            framingMode: 'wide-full-view',
+            referenceVideo: null,
+            videoFrames: [],
+            shotAnalysis: []
+        };
 
-<script>
-(() => {
-'use strict';
-const $ = s => document.querySelector(s);
-const app = $('#app'), stage = $('#stage'), frame = $('#frame'), cv = $('#cv'), ov = $('#ov'), layer = $('#layer'), video = $('#cam');
-const ctx = cv.getContext('2d');
+        // ============ ELEMENTS ============
+        const cameraView = document.getElementById('camera-view');
+        const previewContainer = document.getElementById('preview-container');
+        const overlayCanvas = document.getElementById('overlay-canvas');
+        const faceCanvas = document.getElementById('face-canvas');
+        const ctx = overlayCanvas.getContext('2d');
+        const faceCtx = faceCanvas.getContext('2d');
+        const guidanceCard = document.getElementById('guidance-card');
+        const guidanceTitle = document.getElementById('guidance-title');
+        const guidanceText = document.getElementById('guidance-text');
+        const faceSizeEl = document.getElementById('face-size');
+        const eyeLineEl = document.getElementById('eye-line');
+        const centerOffsetEl = document.getElementById('center-offset');
 
-/* ---------- constants ---------- */
-const H = 177.78, TOP = 25, BOT = 139, MIN_Z = 32, GAP = 6;
-const TYPES = {
-  close:{name:'Close', desc:'Head and shoulders', s:2.6, vis:40,  yb:178},
-  mid:  {name:'Mid',   desc:'Waist up',            s:1.8, vis:56,  yb:178},
-  full: {name:'Full',  desc:'Full body',           s:.9,  vis:101, yb:150},
-  far:  {name:'Wide',  desc:'Far away',            s:.5,  vis:101, yb:150}
-};
-const LAYOUTS = {
-  top:   {name:'Text top',    long:'Text above'},
-  bottom:{name:'Text bottom', long:'Text below'},
-  subjL: {name:'Text right',  long:'Text on the right'},
-  subjR: {name:'Text left',   long:'Text on the left'}
-};
-const LOOKS = {
-  natural:'none',
-  film:'contrast(1.08) saturate(.82) sepia(.18) brightness(1.02)',
-  moody:'contrast(1.22) saturate(.65) brightness(.88)',
-  golden:'sepia(.35) saturate(1.25) brightness(1.04) contrast(1.05)',
-  mono:'grayscale(1) contrast(1.18)'
-};
-const IDEAS = [
-  {n:'Walk away',        l:'top',   t:'full',  tip:'Film from behind as you walk down an empty street or path. Start still, then go.'},
-  {n:'Turn to the lens', l:'top',   t:'close', tip:'Face away, then turn slowly and hold eye contact for a beat.'},
-  {n:'Skyline stare',    l:'top',   t:'far',   tip:'Stand still, back to the camera, looking over a city or water. Let the wind move your clothes.'},
-  {n:'Window light',     l:'subjL', t:'mid',   tip:'Sit by a window and look out. Soft side light is enough.'},
-  {n:'Journal and coffee',l:'bottom',t:'mid',  tip:'Write, sip, pause. Keep your head near the top so the lower third stays open.'},
-  {n:'Gym reset',        l:'subjR', t:'mid',   tip:'Chalk up, tie your shoes, breathe before the set.'},
-  {n:'Stairs climb',     l:'subjL', t:'full',  tip:'Shoot from below or beside and let the stairs lead the eye.'},
-  {n:'Pacing with intent',l:'bottom',t:'full', tip:'Slow walk, hands in pockets or holding a drink, looking down then up.'},
-  {n:'Ledge or bench',   l:'subjR', t:'far',   tip:'Sit small in a big space. Wide empty frame, long hold.'},
-  {n:'Dawn run',         l:'top',   t:'far',   tip:'Jog through frame or toward the sun while it is still low.'},
-  {n:'Car window',       l:'subjL', t:'close', tip:'Side profile, passing light, no talking.'}
-];
+        // ============ FRAMING PRESETS ============
+        const framingPresets = {
+            'close': { name: 'Close', headRatio: 0.55, desc: 'Head & shoulders' },
+            'mid': { name: 'Mid', headRatio: 0.35, desc: 'Waist up' },
+            'full': { name: 'Full', headRatio: 0.22, desc: 'Full body' },
+            'wide': { name: 'Wide', headRatio: 0.15, desc: 'Environment' },
+            'wide-full-view': { name: 'Wide-full-view', headRatio: 0.12, desc: 'Full sensor, no crop' }
+        };
 
-/* ---------- state ---------- */
-const DEF = {layout:'top',type:'mid',safe:true,grid:false,labels:true,mirror:true,delay:3,limit:0,look:'natural',quality:1080,facing:'user',frame:'wide'};
-const isWide = () => S.frame === 'wide';
-const AR = () => isWide() ? 3/4 : 9/16;
-const VBW = () => isWide() ? 133.33 : 100;
-const OX = () => isWide() ? 16.67 : 0;
-let S = Object.assign({}, DEF);
-try { Object.assign(S, JSON.parse(localStorage.getItem('brollframer') || '{}')); } catch(e){}
-for (const k in S) if (!(k in DEF)) delete S[k];
-const save = () => { try { localStorage.setItem('brollframer', JSON.stringify(S)); } catch(e){} };
+        // ============ INIT ============
+        async function init() {
+            setupCanvas();
+            setupTabs();
+            setupControls();
+            setupSettings();
+            setupUpload();
+            await initMediaPipe();
+            await startCamera();
+            loadDefaultShots();
+        }
 
-const FILTER_OK = (() => { try { return 'filter' in document.createElement('canvas').getContext('2d'); } catch(e){ return false; } })();
-let stream = null, previewOnly = false, rec = null, chunks = [], recStart = 0, timerInt = 0, counting = false, cancelCount = false;
-let clips = [], current = null, audioCtx = null, wakeLock = null;
+        function setupCanvas() {
+            function resize() {
+                const w = window.innerWidth;
+                const h = window.innerHeight;
+                [overlayCanvas, faceCanvas].forEach(c => { c.width = w; c.height = h; });
+                drawGuides();
+            }
+            window.addEventListener('resize', resize);
+            resize();
+        }
 
-/* ---------- silhouette ---------- */
-const half = [[-3.6,13.5],[-4,15.2],[-11,16.8],[-14.6,19.5],[-17.2,24],[-18.8,36],[-19.6,49],[-18.6,51.2],[-15.8,51.2],[-14.6,37],[-12.2,29],[-11.8,40],[-11.2,53],[-11.8,62],[-10.8,80],[-10.2,97.5],[-10.6,100],[-1.2,100],[-.9,57]];
-const pts = half.concat(half.slice().reverse().map(([x,y]) => [-x,y]));
-function smooth(p){
-  const n = p.length, mid = (a,b) => [(a[0]+b[0])/2,(a[1]+b[1])/2], f = v => v.map(x => +x.toFixed(2)).join(' ');
-  let d = 'M' + f(mid(p[n-1],p[0]));
-  for (let i = 0; i < n; i++) d += ' Q' + f(p[i]) + ' ' + f(mid(p[i],p[(i+1)%n]));
-  return d + 'Z';
-}
-const BODY = smooth(pts);
-const FIG = `<ellipse cx="0" cy="7.4" rx="5.6" ry="7.2"/><path d="${BODY}"/>`;
+        // ============ TABS ============
+        function setupTabs() {
+            document.querySelectorAll('.tab').forEach(tab => {
+                tab.addEventListener('click', () => {
+                    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+                    tab.classList.add('active');
+                    document.querySelectorAll('.tab-content').forEach(c => c.style.display = 'none');
+                    document.getElementById('tab-' + tab.dataset.tab).style.display = 'block';
+                });
+            });
+        }
 
-/* ---------- layout maths (frame units: 100 wide, 177.78 tall) ---------- */
-function compute(layout, type){
-  const t = TYPES[type], VIS = t.vis;
-  let s = t.s;
-  if (layout === 'top'){
-    s = Math.min(s, (t.yb - (TOP + MIN_Z + GAP)) / VIS);
-    const y0 = t.yb - VIS * s;
-    return {s, cx:50, y0, zone:{x:8, y:TOP, w:84, h:y0 - GAP - TOP}};
-  }
-  if (layout === 'bottom'){
-    const y0 = TOP + 4;
-    s = Math.min(s, (BOT - MIN_Z - GAP - y0) / VIS);
-    const yEnd = y0 + VIS * s;
-    return {s, cx:50, y0, zone:{x:8, y:yEnd + GAP, w:84, h:BOT - yEnd - GAP}};
-  }
-  s = Math.min(s, 1.05);
-  const hw = 19.6 * s, y0 = TOP + (BOT - TOP - VIS * s) / 2;
-  const zy = TOP + 8, zh = BOT - TOP - 16;
-  if (layout === 'subjL'){
-    const cx = 10 + hw, zx = cx + hw + 4;
-    return {s, cx, y0, zone:{x:zx, y:zy, w:84 - zx, h:zh}};
-  }
-  const cx = 84 - hw, zw = (cx - hw) - 4 - 8;
-  return {s, cx, y0, zone:{x:8, y:zy, w:zw, h:zh}};
-}
-const n2 = v => +v.toFixed(2);
-function txt(x, y, cls, s, anchor){ return `<text x="${n2(x)}" y="${n2(y)}" class="${cls}"${anchor?` text-anchor="${anchor}"`:''}>${s}</text>`; }
+        // ============ CONTROLS ============
+        function setupControls() {
+            // Framing toggle
+            const framingModes = Object.keys(framingPresets);
+            document.getElementById('framing-toggle').addEventListener('click', () => {
+                const current = state.framingMode;
+                const idx = framingModes.indexOf(current);
+                state.framingMode = framingModes[(idx + 1) % framingModes.length];
+                document.getElementById('framing-toggle').textContent = framingPresets[state.framingMode].name;
+                drawGuides();
+                updateGuidanceForFraming();
+            });
 
-function renderOverlay(){
-  const g = compute(S.layout, S.type), t = TYPES[S.type], z = g.zone;
-  let m = '';
-  if (S.safe){
-    m += `<rect x="0" y="0" width="100" height="${TOP}" fill="url(#hatch)"/>`;
-    m += `<rect x="0" y="${BOT}" width="100" height="${n2(H - BOT)}" fill="url(#hatch)"/>`;
-    m += `<rect x="84" y="95" width="16" height="${BOT - 95}" fill="url(#hatch)"/>`;
-    if (S.labels){ m += txt(50, 14, 't-ig', 'INSTAGRAM UI', 'middle') + txt(50, 160, 't-ig', 'CAPTION AND BUTTONS', 'middle'); }
-  }
-  if (S.grid){
-    m += `<path d="M33.33 0V${H}M66.67 0V${H}M0 59.26H100M0 118.52H100" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
-  }
-  m += `<rect x="${n2(z.x)}" y="${n2(z.y)}" width="${n2(z.w)}" height="${n2(Math.max(z.h,0))}" rx="1.6" fill="rgba(255,198,92,.09)" stroke="#ffc65c" stroke-width="1.5" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>`;
-  if (S.labels) m += txt(z.x + 2.6, z.y + 5.4, 't-zone', 'TEXT SPACE');
-  m += `<clipPath id="cl"><rect x="-40" y="-10" width="80" height="${t.vis + 10}"/></clipPath>`;
-  m += `<g transform="translate(${n2(g.cx)} ${n2(g.y0)}) scale(${n2(g.s)})" clip-path="url(#cl)"><g class="under">${FIG}</g><g class="over">${FIG}</g></g>`;
-  const ey = g.y0 + 7.4 * g.s, ew = 8.6 * g.s;
-  m += `<line x1="${n2(g.cx - ew)}" x2="${n2(g.cx + ew)}" y1="${n2(ey)}" y2="${n2(ey)}" stroke="#fff" stroke-opacity=".75" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
-  if (S.labels){
-    m += txt(g.cx, g.y0 - 2.2 * Math.max(g.s, .6), 't-you', 'YOU', 'middle');
-    m += txt(g.cx + ew + 1.5, ey + 1, 't-you', 'EYES');
-  }
-  let out = `<g transform="translate(${OX()} 0)">${m}</g>`;
-  if (isWide()){
-    const x2 = OX() + 100;
-    out = `<rect x="0" y="0" width="${OX()}" height="${H}" fill="rgba(0,0,0,.5)"/><rect x="${x2}" y="0" width="${n2(VBW() - x2)}" height="${H}" fill="rgba(0,0,0,.5)"/>`
-        + `<path d="M${OX()} 0V${H}M${x2} 0V${H}" stroke="#fff" stroke-opacity=".7" stroke-width="1.2" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>` + out;
-    if (S.labels) out += `<text x="8" y="88" class="t-you" text-anchor="middle" transform="rotate(-90 8 88)">OUTSIDE REEL</text><text x="${n2(VBW() - 8)}" y="88" class="t-you" text-anchor="middle" transform="rotate(90 ${n2(VBW() - 8)} 88)">OUTSIDE REEL</text>`;
-  }
-  ov.setAttribute('viewBox', `0 0 ${VBW()} ${H}`);
-  layer.innerHTML = out;
-}
+            // Camera switch
+            document.getElementById('camera-switch').addEventListener('click', async () => {
+                state.facingMode = state.facingMode === 'user' ? 'environment' : 'user';
+                document.getElementById('camera-switch').textContent = state.facingMode === 'user' ? '📷 Front' : '📷 Back';
+                await startCamera();
+            });
 
-/* ---------- controls UI ---------- */
-function layoutIcon(id){
-  const rect = '<rect x="1.5" y="1.5" width="21" height="37" rx="4" fill="none" stroke="currentColor" stroke-opacity=".55"/>';
-  const person = (cx, cy, k) => `<circle cx="${cx}" cy="${cy}" r="${3*k}" fill="currentColor"/><path d="M${cx-6*k} ${cy+13*k}c0-6 3-9 ${6*k}-9s${6*k} 3 ${6*k} 9z" fill="currentColor"/>`;
-  const lines = (x, y, w, n) => Array.from({length:n}, (_,i) => `<rect x="${x}" y="${y+i*3.6}" width="${i===n-1?w*.65:w}" height="1.8" rx=".9" fill="#ffc65c"/>`).join('');
-  let inner = '';
-  if (id === 'top') inner = lines(5,6,14,3) + person(12,25,1);
-  if (id === 'bottom') inner = person(12,9,1) + lines(5,27,14,3);
-  if (id === 'subjL') inner = person(8,20,.8) + lines(14,13,7,4);
-  if (id === 'subjR') inner = person(16,20,.8) + lines(3,13,7,4);
-  return `<svg width="24" height="40" viewBox="0 0 24 40" style="height:26px;width:auto">${rect}${inner}</svg>`;
-}
-function buildControls(){
-  $('#layoutRow').innerHTML = Object.keys(LAYOUTS).map(k => `<button role="radio" data-layout="${k}">${layoutIcon(k)}<span>${LAYOUTS[k].name}</span></button>`).join('');
-  $('#typeRow').innerHTML = Object.keys(TYPES).map(k => `<button role="radio" data-type="${k}">${TYPES[k].name}</button>`).join('');
-  $('#ideaList').innerHTML = IDEAS.map((d,i) => `<li><button class="idea" data-idea="${i}"><em>${LAYOUTS[d.l].long} · ${TYPES[d.t].desc}</em><strong>${d.n}</strong><span>${d.tip}</span></button></li>`).join('');
-}
-function sync(){
-  document.querySelectorAll('[data-layout]').forEach(b => b.setAttribute('aria-checked', b.dataset.layout === S.layout));
-  document.querySelectorAll('[data-type]').forEach(b => b.setAttribute('aria-checked', b.dataset.type === S.type));
-  document.querySelectorAll('.seg[data-key]').forEach(sg => {
-    const key = sg.dataset.key;
-    sg.querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', String(S[key]) === b.dataset.v));
-  });
-  document.querySelectorAll('[data-toggle]').forEach(b => b.setAttribute('aria-checked', !!S[b.dataset.toggle]));
-  $('#label').textContent = `${LAYOUTS[S.layout].long} · ${TYPES[S.type].name}`;
-  $('#delayTxt').textContent = S.delay ? S.delay + 's' : 'Off';
-  $('#lookField').hidden = !FILTER_OK;
-  renderOverlay();
-  save();
-}
+            // Countdown
+            document.getElementById('countdown-select').addEventListener('change', e => {
+                state.countdown = parseInt(e.target.value);
+            });
 
-/* ---------- sizing ---------- */
-function fit(){
-  const r = stage.getBoundingClientRect(), pad = 6;
-  const aw = Math.max(r.width - pad*2, 80), ah = Math.max(r.height - pad*2, 120);
-  const ar = AR();
-  let w = aw, h = w / ar;
-  if (h > ah){ h = ah; w = h * ar; }
-  frame.style.width = Math.floor(w) + 'px';
-  frame.style.height = Math.floor(w / ar) + 'px';
-}
-function setQuality(){
-  const base = S.quality === 1080 ? 1080 : 720;
-  cv.width = base; cv.height = Math.round(base / AR() / 2) * 2;
-}
+            // Resolution
+            document.getElementById('resolution-select').addEventListener('change', e => {
+                state.resolution = e.target.value;
+            });
 
-/* ---------- draw loop ---------- */
-function mirrored(){ return S.mirror && S.facing === 'user'; }
-function draw(){
-  const W = cv.width, Hh = cv.height;
-  ctx.save();
-  ctx.filter = FILTER_OK ? (LOOKS[S.look] || 'none') : 'none';
-  if (stream && video.readyState >= 2 && video.videoWidth){
-    const vw = video.videoWidth, vh = video.videoHeight, cr = W / Hh;
-    let sw, sh;
-    if (vw / vh > cr){ sh = vh; sw = vh * cr; } else { sw = vw; sh = vw / cr; }
-    if (mirrored()){ ctx.translate(W, 0); ctx.scale(-1, 1); }
-    ctx.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, W, Hh);
-  } else if (previewOnly){
-    const g = ctx.createLinearGradient(0, 0, 0, Hh);
-    g.addColorStop(0, '#1b2236'); g.addColorStop(.55, '#5b4a52'); g.addColorStop(.8, '#c08a68'); g.addColorStop(1, '#e8b887');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, Hh);
-  } else {
-    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, Hh);
-  }
-  ctx.restore();
-  requestAnimationFrame(draw);
-}
+            // Record
+            document.getElementById('record-btn').addEventListener('click', startRecording);
+            document.getElementById('stop-btn').addEventListener('click', stopRecording);
 
-/* ---------- camera ---------- */
-function stopStream(){ if (stream){ stream.getTracks().forEach(t => t.stop()); stream = null; } }
-async function startCamera(){
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
-    throw Object.assign(new Error('no-media'), {name:'NoMedia'});
-  }
-  stopStream();
-  const hh = isWide() ? 1440 : 1920;
-  stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:S.facing}, width:{ideal:1080}, height:{ideal:hh}, frameRate:{ideal:30}}});
-  video.srcObject = stream;
-  try { await video.play(); } catch(e){}
-  try { const st = stream.getVideoTracks()[0].getSettings(); $('#camInfo').textContent = `Camera is sending ${st.width} × ${st.height}.`; } catch(e){}
-  previewOnly = false;
-  grabWake();
-}
-async function grabWake(){ try { if (navigator.wakeLock && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch(e){} }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && (stream || previewOnly)) grabWake(); });
+            // Shot panel
+            document.getElementById('shot-panel-btn').addEventListener('click', () => {
+                document.getElementById('shot-panel').classList.toggle('open');
+            });
 
-function showStartError(err){
-  const note = $('#startNote');
-  let msg;
-  if (err && err.name === 'NoMedia') msg = 'This page was opened as a local file, and phones only allow the camera on a secure (https) address. Put the file on free hosting such as Netlify Drop or GitHub Pages, then open that link on your phone.';
-  else if (err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) msg = 'Camera access was blocked. Allow the camera for this site in your browser settings, then reload the page.';
-  else if (err && err.name === 'NotFoundError') msg = 'No camera was found on this device.';
-  else msg = 'The camera could not start. Close other apps that use it and try again.';
-  note.textContent = msg; note.hidden = false;
-}
+            // Upload
+            document.getElementById('upload-btn').addEventListener('click', () => {
+                document.getElementById('upload-panel').classList.remove('hidden');
+            });
+        }
 
-/* ---------- sheets / toast ---------- */
-let openSheet = null;
-function showSheet(id){
-  closeSheets();
-  const el = document.getElementById(id);
-  el.classList.add('on'); $('#backdrop').classList.add('on'); openSheet = el;
-}
-function closeSheets(){
-  document.querySelectorAll('.sheet.on').forEach(s => s.classList.remove('on'));
-  $('#backdrop').classList.remove('on'); openSheet = null;
-  const rv = $('#rv'); if (rv && !rv.paused) rv.pause();
-}
-let toastT = 0;
-function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2400); }
+        // ============ SETTINGS ============
+        function setupSettings() {
+            const toggles = {
+                'face-tracking-toggle': 'faceTrackingEnabled',
+                'pose-tracking-toggle': 'poseTrackingEnabled',
+                'show-guides-toggle': 'guidesEnabled',
+                'mirror-front-toggle': 'mirrorFront',
+                'audio-toggle': 'audioEnabled'
+            };
+            Object.entries(toggles).forEach(([id, key]) => {
+                const el = document.getElementById(id);
+                el.addEventListener('click', () => {
+                    state[key] = !state[key];
+                    el.classList.toggle('on', state[key]);
+                    if (key === 'guidesEnabled') drawGuides();
+                    if (key === 'faceTrackingEnabled' && state.faceDetection) {
+                        state.faceDetection.setOptions({ enabled: state[key] });
+                    }
+                });
+                el.classList.toggle('on', state[key]);
+            });
 
-/* ---------- recording ---------- */
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-function beep(freq){
-  try {
-    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-    o.frequency.value = freq; g.gain.value = .12; o.connect(g); g.connect(audioCtx.destination);
-    o.start(); o.stop(audioCtx.currentTime + .12);
-  } catch(e){}
-}
-function pickMime(){
-  if (!window.MediaRecorder) return '';
-  const list = ['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
-  return list.find(t => MediaRecorder.isTypeSupported(t)) || '';
-}
-const fmt = s => `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+            // Look chips
+            document.querySelectorAll('.look-chip').forEach(chip => {
+                chip.addEventListener('click', () => {
+                    document.querySelectorAll('.look-chip').forEach(c => c.classList.remove('active'));
+                    chip.classList.add('active');
+                    state.lookGrade = chip.dataset.look;
+                });
+            });
+        }
 
-async function onRecord(){
-  if (rec && rec.state === 'recording'){ stopRecording(); return; }
-  if (counting){ cancelCount = true; return; }
-  if (!stream){ toast('Start the camera to record'); return; }
-  if (!window.MediaRecorder || !cv.captureStream){ toast('This browser cannot record video'); return; }
-  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume && audioCtx.resume(); } catch(e){}
-  if (S.delay){
-    counting = true; cancelCount = false; app.classList.add('is-rec');
-    const c = $('#count'); c.hidden = false;
-    for (let i = S.delay; i > 0 && !cancelCount; i--){ c.textContent = i; beep(i === 1 ? 880 : 660); await sleep(1000); }
-    c.hidden = true; counting = false; app.classList.remove('is-rec');
-    if (cancelCount){ cancelCount = false; return; }
-  }
-  startRecording();
-}
-function startRecording(){
-  const mime = pickMime();
-  const bps = S.quality === 1080 ? 9e6 : 5e6;
-  const out = cv.captureStream(30);
-  try { rec = new MediaRecorder(out, mime ? {mimeType:mime, videoBitsPerSecond:bps} : {videoBitsPerSecond:bps}); }
-  catch(e){ try { rec = new MediaRecorder(out); } catch(e2){ toast('Recording is not supported here'); return; } }
-  chunks = [];
-  rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
-  rec.onstop = finishRecording;
-  rec.start(250);
-  recStart = performance.now();
-  app.classList.add('is-rec');
-  $('#recbadge').hidden = false; $('#rt').textContent = '0:00';
-  timerInt = setInterval(() => {
-    const el = (performance.now() - recStart) / 1000;
-    $('#rt').textContent = fmt(el);
-    if (S.limit && el >= S.limit) stopRecording();
-  }, 200);
-}
-function stopRecording(){ if (rec && rec.state === 'recording') rec.stop(); }
-function finishRecording(){
-  clearInterval(timerInt);
-  const dur = (performance.now() - recStart) / 1000;
-  const type = (rec && rec.mimeType) || 'video/webm';
-  const blob = new Blob(chunks, {type});
-  const ext = type.includes('mp4') ? 'mp4' : 'webm';
-  const th = document.createElement('canvas'); th.width = 180; th.height = Math.round(180 * cv.height / cv.width);
-  th.getContext('2d').drawImage(cv, 0, 0, th.width, th.height);
-  const clip = {blob, url:URL.createObjectURL(blob), dur, ext, thumb:th.toDataURL('image/jpeg', .7), name:`broll-${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.${ext}`};
-  clips.unshift(clip);
-  app.classList.remove('is-rec'); $('#recbadge').hidden = true;
-  updateClipBtn();
-  openReview(clip);
-}
-function updateClipBtn(){
-  const b = $('#btnClips'), n = clips.length;
-  $('#clipCount').hidden = !n; $('#clipCount').textContent = n;
-  $('#clipIcon').textContent = n ? '' : '0';
-  b.style.backgroundImage = n ? `url(${clips[0].thumb})` : '';
-}
-function openReview(clip){
-  current = clip;
-  const rv = $('#rv'); rv.src = clip.url; rv.muted = true;
-  $('#rvMeta').textContent = `${fmt(clip.dur)} · ${(clip.blob.size/1048576).toFixed(1)} MB · ${clip.ext.toUpperCase()}`;
-  showSheet('sheetReview');
-  rv.play().catch(() => {});
-}
-async function saveClip(){
-  if (!current) return;
-  const file = new File([current.blob], current.name, {type:current.blob.type});
-  if (navigator.canShare && navigator.canShare({files:[file]})){
-    try { await navigator.share({files:[file]}); return; }
-    catch(e){ if (e && e.name === 'AbortError') return; }
-  }
-  const a = document.createElement('a'); a.href = current.url; a.download = current.name;
-  document.body.appendChild(a); a.click(); a.remove();
-  toast('Saved to your downloads');
-}
-function deleteClip(){
-  if (!current) return;
-  URL.revokeObjectURL(current.url);
-  clips = clips.filter(c => c !== current); current = null;
-  updateClipBtn(); closeSheets();
-}
-function buildClipGrid(){
-  const g = $('#clipGrid');
-  $('#clipsEmpty').hidden = clips.length > 0;
-  g.innerHTML = clips.map((c,i) => `<button data-clip="${i}" style="background-image:url(${c.thumb})" aria-label="Open clip ${i+1}"><span>${fmt(c.dur)}</span></button>`).join('');
-}
+        // ============ UPLOAD & ANALYSIS ============
+        function setupUpload() {
+            const zone = document.getElementById('upload-zone');
+            const input = document.getElementById('video-input');
 
-/* ---------- events ---------- */
-function bind(){
-  $('#layoutRow').addEventListener('click', e => { const b = e.target.closest('[data-layout]'); if (b){ S.layout = b.dataset.layout; sync(); } });
-  $('#typeRow').addEventListener('click', e => { const b = e.target.closest('[data-type]'); if (b){ S.type = b.dataset.type; sync(); } });
-  $('#ideaList').addEventListener('click', e => {
-    const b = e.target.closest('[data-idea]'); if (!b) return;
-    const d = IDEAS[+b.dataset.idea]; S.layout = d.l; S.type = d.t; sync(); closeSheets(); toast(d.n + ': ' + d.tip);
-  });
-  document.querySelectorAll('.seg[data-key]').forEach(sg => sg.addEventListener('click', async e => {
-    const b = e.target.closest('button'); if (!b) return;
-    const key = sg.dataset.key; S[key] = sg.dataset.num ? Number(b.dataset.v) : b.dataset.v;
-    if ((key === 'quality' || key === 'frame') && !(rec && rec.state === 'recording')){ setQuality(); fit(); }
-    sync();
-    if (key === 'frame' && stream){ try { await startCamera(); } catch(err){ toast('Could not restart camera'); } }
-    if (key === 'facing' && stream){ try { await startCamera(); } catch(err){ toast('Could not switch camera'); } }
-  }));
-  document.querySelectorAll('[data-toggle]').forEach(b => b.addEventListener('click', () => { S[b.dataset.toggle] = !S[b.dataset.toggle]; sync(); }));
-  document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeSheets));
-  $('#backdrop').addEventListener('click', closeSheets);
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheets(); });
-  $('#btnSettings').addEventListener('click', () => showSheet('sheetSettings'));
-  $('#btnIdeas').addEventListener('click', () => showSheet('sheetIdeas'));
-  $('#btnClips').addEventListener('click', () => { buildClipGrid(); showSheet('sheetClips'); });
-  $('#clipGrid').addEventListener('click', e => { const b = e.target.closest('[data-clip]'); if (b) openReview(clips[+b.dataset.clip]); });
-  $('#btnFlip').addEventListener('click', async () => {
-    S.facing = S.facing === 'user' ? 'environment' : 'user'; sync();
-    if (stream){ try { await startCamera(); } catch(err){ toast('Could not switch camera'); } }
-  });
-  $('#btnDelay').addEventListener('click', () => { S.delay = S.delay === 0 ? 3 : S.delay === 3 ? 10 : 0; sync(); toast(S.delay ? `Recording starts after ${S.delay} seconds` : 'No timer'); });
-  $('#btnRec').addEventListener('click', onRecord);
-  $('#btnSave').addEventListener('click', saveClip);
-  $('#btnRetake').addEventListener('click', deleteClip);
-  $('#btnStart').addEventListener('click', async () => {
-    $('#startNote').hidden = true;
-    try { await startCamera(); $('#start').hidden = true; }
-    catch(err){ showStartError(err); }
-  });
-  $('#btnPreview').addEventListener('click', () => { previewOnly = true; $('#start').hidden = true; grabWake(); });
-  new ResizeObserver(fit).observe(stage);
-  window.addEventListener('resize', fit);
-}
+            zone.addEventListener('click', () => input.click());
+            zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('drag'); });
+            zone.addEventListener('dragleave', () => zone.classList.remove('drag'));
+            zone.addEventListener('drop', e => {
+                e.preventDefault();
+                zone.classList.remove('drag');
+                if (e.dataTransfer.files[0]) handleVideoFile(e.dataTransfer.files[0]);
+            });
+            input.addEventListener('change', e => {
+                if (e.target.files[0]) handleVideoFile(e.target.files[0]);
+            });
+        }
 
-buildControls(); bind(); setQuality(); fit(); sync(); updateClipBtn(); requestAnimationFrame(draw);
-window.__brollTest = {S, compute, TYPES, LAYOUTS};
-})();
-</script>
+        async function handleVideoFile(file) {
+            if (!file.type.startsWith('video/')) return alert('Please select a video file');
+            document.getElementById('upload-panel').classList.add('hidden');
+            document.getElementById('analysis-panel').classList.remove('hidden');
+            await analyzeVideo(file);
+        }
+
+        async function analyzeVideo(file) {
+            const steps = [
+                { id: 'load', text: 'Loading video...' },
+                { id: 'extract', text: 'Extracting key frames...' },
+                { id: 'detect', text: 'Detecting faces & poses...' },
+                { id: 'analyze', text: 'Analyzing shot composition...' },
+                { id: 'breakdown', text: 'Building shot breakdown...' }
+            ];
+
+            function updateStep(id) {
+                steps.forEach(s => {
+                    const el = document.getElementById('step-' + s.id);
+                    if (el) {
+                        el.classList.remove('current', 'done');
+                        if (s.id === id) el.classList.add('current');
+                        else if (steps.indexOf(s) < steps.indexOf(steps.find(x => x.id === id))) el.classList.add('done');
+                    }
+                });
+            }
+
+            function updateProgress(pct) {
+                const circle = document.querySelector('.progress-ring-fill');
+                circle.style.strokeDashoffset = 289 * (1 - pct);
+            }
+
+            // Render steps
+            document.getElementById('analysis-steps').innerHTML = steps.map(s =>
+                `<div class="analysis-step" id="step-${s.id}">${s.text}</div>`
+            ).join('');
+
+            // Step 1: Load video
+            updateStep('load'); updateProgress(0.1);
+            const videoUrl = URL.createObjectURL(file);
+            const video = document.createElement('video');
+            video.src = videoUrl;
+            video.muted = true;
+            video.playsInline = true;
+            await new Promise(r => { video.onloadedmetadata = r; video.load(); });
+
+            // Step 2: Extract frames
+            updateStep('extract'); updateProgress(0.3);
+            const duration = video.duration;
+            const frameCount = Math.min(30, Math.max(10, Math.floor(duration * 2)));
+            const frames = [];
+            const canvas = document.createElement('canvas');
+            const vctx = canvas.getContext('2d');
+
+            for (let i = 0; i < frameCount; i++) {
+                const time = (i / (frameCount - 1)) * duration;
+                video.currentTime = time;
+                await new Promise(r => { video.onseeked = r; });
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
+                vctx.drawImage(video, 0, 0);
+                frames.push({
+                    time,
+                    dataUrl: canvas.toDataURL('image/jpeg', 0.7),
+                    width: video.videoWidth,
+                    height: video.videoHeight
+                });
+                updateProgress(0.3 + 0.3 * (i / frameCount));
+            }
+
+            // Step 3: Detect faces/poses
+            updateStep('detect'); updateProgress(0.6);
+            const detections = await detectInFrames(frames);
+
+            // Step 4: Analyze composition
+            updateStep('analyze'); updateProgress(0.8);
+            const shotAnalysis = analyzeShots(frames, detections, duration);
+
+            // Step 5: Build breakdown
+            updateStep('breakdown'); updateProgress(1.0);
+            state.shotAnalysis = shotAnalysis;
+            state.videoFrames = frames;
+            state.referenceVideo = { file, duration, frames, detections };
+
+            // Populate shot panel
+            populateShotPanel(shotAnalysis);
+            populateGuideTab(shotAnalysis);
+
+            // Switch to guide tab
+            document.querySelector('.tab[data-tab="guide"]').click();
+            document.getElementById('analysis-panel').classList.add('hidden');
+            URL.revokeObjectURL(videoUrl);
+        }
+
+        async function detectInFrames(frames) {
+            // Use MediaPipe face detection on key frames
+            const results = [];
+            for (const frame of frames) {
+                const img = new Image();
+                img.src = frame.dataUrl;
+                await new Promise(r => { img.onload = r; });
+                // Send to face detection
+                if (state.faceDetection) {
+                    await state.faceDetection.send({ image: img });
+                    // Results come via callback
+                }
+                results.push({ frame, faces: [] }); // Filled by callback
+            }
+            return results;
+        }
+
+        function analyzeShots(frames, detections, duration) {
+            // Group frames into shots based on composition changes
+            const shots = [];
+            let currentShot = null;
+
+            frames.forEach((frame, i) => {
+                const det = detections[i] || {};
+                const face = det.faces?.[0];
+                const composition = analyzeComposition(frame, face);
+
+                if (!currentShot || compositionChanged(currentShot.composition, composition)) {
+                    if (currentShot) {
+                        currentShot.endTime = frame.time;
+                        currentShot.duration = currentShot.endTime - currentShot.startTime;
+                        shots.push(currentShot);
+                    }
+                    currentShot = {
+                        id: shots.length + 1,
+                        startTime: frame.time,
+                        endTime: frame.time,
+                        duration: 0,
+                        composition,
+                        frames: [frame],
+                        guidance: generateGuidance(composition)
+                    };
+                } else {
+                    currentShot.frames.push(frame);
+                }
+            });
+
+            if (currentShot) {
+                currentShot.endTime = frames[frames.length - 1].time;
+                currentShot.duration = currentShot.endTime - currentShot.startTime;
+                shots.push(currentShot);
+            }
+
+            return shots;
+        }
+
+        function analyzeComposition(frame, face) {
+            const comp = {
+                framing: 'unknown',
+                facePosition: { x: 0.5, y: 0.5, size: 0 },
+                eyeLine: 0.5,
+                headroom: 0,
+                cameraHeight: 'eye',
+                cameraAngle: 'straight',
+                cameraDistance: 'medium',
+                movement: 'static'
+            };
+
+            if (face) {
+                const bbox = face.boundingBox;
+                comp.facePosition = {
+                    x: bbox.xCenter,
+                    y: bbox.yCenter,
+                    size: bbox.width * bbox.height
+                };
+                comp.eyeLine = bbox.yCenter - bbox.height * 0.12; // Approx eye line
+                comp.headroom = bbox.yCenter - bbox.height / 2;
+
+                // Determine framing from face size
+                const faceArea = bbox.width * bbox.height;
+                if (faceArea > 0.3) comp.framing = 'close';
+                else if (faceArea > 0.15) comp.framing = 'mid';
+                else if (faceArea > 0.06) comp.framing = 'full';
+                else comp.framing = 'wide';
+
+                // Camera height from face vertical position
+                if (bbox.yCenter < 0.4) comp.cameraHeight = 'high';
+                else if (bbox.yCenter > 0.6) comp.cameraHeight = 'low';
+            }
+
+            return comp;
+        }
+
+        function compositionChanged(a, b) {
+            return a.framing !== b.framing ||
+                Math.abs(a.facePosition.x - b.facePosition.x) > 0.15 ||
+                Math.abs(a.facePosition.y - b.facePosition.y) > 0.15;
+        }
+
+        function generateGuidance(comp) {
+            const guides = [];
+            const target = getTargetComposition(state.framingMode);
+
+            // Horizontal position
+            if (comp.facePosition.x < target.x - 0.05) guides.push('👉 Move RIGHT');
+            else if (comp.facePosition.x > target.x + 0.05) guides.push('👈 Move LEFT');
+
+            // Vertical position / camera height
+            if (comp.facePosition.y < target.y - 0.05) guides.push('📷 Lower camera / Stand taller');
+            else if (comp.facePosition.y > target.y + 0.05) guides.push('📷 Raise camera / Crouch slightly');
+
+            // Distance / framing
+            if (comp.framing !== target.framing) {
+                if (target.framing === 'close') guides.push('📷 Move CLOSER to camera');
+                else if (target.framing === 'wide') guides.push('📷 Step BACK from camera');
+            }
+
+            // Eye line
+            if (comp.eyeLine < target.eyeLine - 0.03) guides.push('👁 Eyes HIGHER in frame');
+            else if (comp.eyeLine > target.eyeLine + 0.03) guides.push('👁 Eyes LOWER in frame');
+
+            return guides.length ? guides : ['✅ Position looks good'];
+        }
+
+        function getTargetComposition(framingMode) {
+            const preset = framingPresets[framingMode];
+            const headRatio = preset.headRatio;
+            return {
+                framing: framingMode,
+                x: 0.5,
+                y: 0.35 + headRatio * 0.5,
+                eyeLine: 0.3 + headRatio * 0.5,
+                headRatio
+            };
+        }
+
+        function populateShotPanel(shots) {
+            const container = document.getElementById('shots-container');
+            container.innerHTML = '';
+            document.getElementById('shot-count').textContent = shots.length;
+
+            shots.forEach((shot, i) => {
+                const div = document.createElement('div');
+                div.className = 'shot-item' + (i === 0 ? ' current' : '');
+                div.dataset.index = i;
+                const comp = shot.composition;
+                div.innerHTML = `
+                    <div class="shot-header">
+                        <span class="shot-badge">Shot ${shot.id}</span>
+                        <span class="shot-name">${formatTime(shot.startTime)} - ${formatTime(shot.endTime)}</span>
+                    </div>
+                    <div class="shot-meta">${shot.guidance.join(' • ')}</div>
+                    <div class="shot-detail">
+                        <span>Framing</span><span>${comp.framing}</span>
+                        <span>Face Pos</span><span>${(comp.facePosition.x*100).toFixed(0)}%, ${(comp.facePosition.y*100).toFixed(0)}%</span>
+                        <span>Eye Line</span><span>${(comp.eyeLine*100).toFixed(0)}%</span>
+                        <span>Duration</span><span>${shot.duration.toFixed(1)}s</span>
+                        <span>Camera</span><span>${comp.cameraHeight}, ${comp.cameraAngle}, ${comp.cameraDistance}</span>
+                    </div>
+                    <button class="apply-shot-btn" onclick="applyShot(${i})">Apply & Record This Shot</button>
+                `;
+                container.appendChild(div);
+            });
+        }
+
+        function populateGuideTab(shots) {
+            const container = document.getElementById('guide-content');
+            container.innerHTML = shots.map((shot, i) => `
+                <div class="shot-item" style="margin-bottom: 16px;">
+                    <div class="shot-header">
+                        <span class="shot-badge">Shot ${shot.id}</span>
+                        <span class="shot-name">${formatTime(shot.startTime)} - ${formatTime(shot.endTime)} (${shot.duration.toFixed(1)}s)</span>
+                    </div>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 13px; margin-top: 8px;">
+                        <div><strong>Framing:</strong> ${shot.composition.framing}</div>
+                        <div><strong>Camera:</strong> ${shot.composition.cameraHeight}, ${shot.composition.cameraDistance}</div>
+                        <div><strong>Face Position:</strong> ${(shot.composition.facePosition.x*100).toFixed(0)}% / ${(shot.composition.facePosition.y*100).toFixed(0)}%</div>
+                        <div><strong>Eye Line:</strong> ${(shot.composition.eyeLine*100).toFixed(0)}%</div>
+                    </div>
+                    <div style="margin-top: 10px; padding: 10px; background: #0d0d0d; border-radius: 8px; text-align: left;">
+                        <strong>Guidance:</strong><br>
+                        ${shot.guidance.map(g => `<div style="margin: 4px 0;">${g}</div>`).join('')}
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        window.applyShot = function(index) {
+            const shot = state.shotAnalysis[index];
+            if (!shot) return;
+
+            // Update current shot highlight
+            document.querySelectorAll('.shot-item').forEach((el, i) => {
+                el.classList.toggle('current', i === index);
+            });
+
+            // Apply framing
+            const targetFraming = shot.composition.framing;
+            if (framingPresets[targetFraming]) {
+                state.framingMode = targetFraming;
+                document.getElementById('framing-toggle').textContent = framingPresets[targetFraming].name;
+            }
+
+            // Show guidance
+            showGuidance(shot.guidance.join(' | '), 'success');
+            document.getElementById('shot-panel').classList.remove('open');
+
+            // Set as current shot for recording
+            state.currentShot = shot;
+        };
+
+        function formatTime(t) {
+            const m = Math.floor(t / 60);
+            const s = Math.floor(t % 60);
+            return `${m}:${s.toString().padStart(2, '0')}`;
+        }
+
+        // ============ CAMERA ============
+        async function startCamera() {
+            if (state.stream) state.stream.getTracks().forEach(t => t.stop());
+
+            const constraints = {
+                video: {
+                    facingMode: state.facingMode,
+                    width: { ideal: state.resolution === '1080' ? 1920 : 1280 },
+                    height: { ideal: state.resolution === '1080' ? 1080 : 720 },
+                    aspectRatio: 9/16
+                },
+                audio: state.audioEnabled
+            };
+
+            try {
+                state.stream = await navigator.mediaDevices.getUserMedia(constraints);
+                cameraView.srcObject = state.stream;
+                await cameraView.play();
+                cameraView.style.display = 'block';
+                document.getElementById('record-btn').disabled = false;
+                document.getElementById('record-btn').className = 'record-btn ready';
+                document.getElementById('record-btn').textContent = '● RECORD';
+
+                if (state.faceDetection) {
+                    state.faceDetection.setOptions({
+                        enabled: state.faceTrackingEnabled,
+                        model: 'short',
+                        minDetectionConfidence: 0.7
+                    });
+                }
+                if (state.poseDetection) {
+                    state.poseDetection.setOptions({
+                        enabled: state.poseTrackingEnabled,
+                        modelComplexity: 1,
+                        minDetectionConfidence: 0.5
+                    });
+                }
+            } catch (e) {
+                alert('Camera error: ' + e.message);
+            }
+        }
+
+        // ============ MEDIAPIPE ============
+        async function initMediaPipe() {
+            // Face Detection
+            state.faceDetection = new FaceDetection({
+                locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/face_detection@0.4/${file}`
+            });
+            state.faceDetection.setOptions({
+                model: 'short',
+                minDetectionConfidence: 0.7
+            });
+            state.faceDetection.onResults(onFaceResults);
+
+            // Pose Detection
+            state.poseDetection = new Pose({
+                locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5/${file}`
+            });
+            state.poseDetection.setOptions({
+                modelComplexity: 1,
+                minDetectionConfidence: 0.5,
+                minTrackingConfidence: 0.5
+            });
+            state.poseDetection.onResults(onPoseResults);
+        }
+
+        function onFaceResults(results) {
+            if (!state.guidesEnabled) return;
+            drawFaceDetections(results);
+            updateGuidanceFromFace(results);
+        }
+
+        function onPoseResults(results) {
+            if (!state.guidesEnabled || !state.poseTrackingEnabled) return;
+            drawPose(results);
+        }
+
+        function drawFaceDetections(results) {
+            faceCtx.clearRect(0, 0, faceCanvas.width, faceCanvas.height);
+            if (!results.detections || results.detections.length === 0) {
+                hideGuidance();
+                return;
+            }
+
+            const detection = results.detections[0];
+            const bbox = detection.boundingBox;
+            const w = faceCanvas.width;
+            const h = faceCanvas.height;
+
+            // Draw face box
+            faceCtx.strokeStyle = '#007aff';
+            faceCtx.lineWidth = 3;
+            faceCtx.strokeRect(
+                bbox.xCenter * w - bbox.width * w / 2,
+                bbox.yCenter * h - bbox.height * h / 2,
+                bbox.width * w,
+                bbox.height * h
+            );
+
+            // Eye line
+            faceCtx.strokeStyle = '#00ff88';
+            faceCtx.setLineDash([4, 4]);
+            const eyeY = (bbox.yCenter - bbox.height * 0.12) * h;
+            faceCtx.beginPath();
+            faceCtx.moveTo(0, eyeY);
+            faceCtx.lineTo(w, eyeY);
+            faceCtx.stroke();
+            faceCtx.setLineDash([]);
+        }
+
+        function drawPose(results) {
+            if (!results.poseLandmarks) return;
+            // Draw key pose points
+            faceCtx.strokeStyle = '#ff9f0a';
+            faceCtx.lineWidth = 2;
+            const landmarks = results.poseLandmarks;
+            const connections = [
+                [11, 12], [11, 13], [13, 15], [12, 14], [14, 16], // Upper body
+                [11, 23], [12, 24], [23, 24] // Torso
+            ];
+            connections.forEach(([a, b]) => {
+                if (landmarks[a] && landmarks[b]) {
+                    faceCtx.beginPath();
+                    faceCtx.moveTo(landmarks[a].x * faceCanvas.width, landmarks[a].y * faceCanvas.height);
+                    faceCtx.lineTo(landmarks[b].x * faceCanvas.width, landmarks[b].y * faceCanvas.height);
+                    faceCtx.stroke();
+                }
+            });
+        }
+
+        function updateGuidanceFromFace(results) {
+            if (!results.detections || results.detections.length === 0) {
+                hideGuidance();
+                return;
+            }
+
+            const detection = results.detections[0];
+            const bbox = detection.boundingBox;
+            const target = getTargetComposition(state.framingMode);
+
+            const faceX = bbox.xCenter;
+            const faceY = bbox.yCenter;
+            const faceSize = bbox.width * bbox.height;
+            const eyeLine = bbox.yCenter - bbox.height * 0.12;
+            const centerOffset = Math.abs(faceX - 0.5) * 200;
+
+            // Update metrics
+            faceSizeEl.textContent = (faceSize * 100).toFixed(0);
+            eyeLineEl.textContent = (eyeLine * 100).toFixed(0);
+            centerOffsetEl.textContent = centerOffset.toFixed(0);
+
+            // Generate guidance
+            const guides = [];
+            if (faceX < target.x - 0.05) guides.push('👉 Step RIGHT');
+            else if (faceX > target.x + 0.05) guides.push('👈 Step LEFT');
+
+            if (faceY < target.y - 0.05) guides.push('📷 Lower camera / Stand up');
+            else if (faceY > target.y + 0.05) guides.push('📷 Raise camera / Crouch');
+
+            if (faceSize < target.headRatio * 0.8) guides.push('📷 Move CLOSER');
+            else if (faceSize > target.headRatio * 1.3) guides.push('📷 Step BACK');
+
+            if (eyeLine < target.eyeLine - 0.03) guides.push('👁 Eyes HIGHER');
+            else if (eyeLine > target.eyeLine + 0.03) guides.push('👁 Eyes LOWER');
+
+            if (guides.length) {
+                showGuidance(guides.join('  |  '), 'warning');
+            } else {
+                showGuidance('✅ Perfect position - Hold it!', 'success');
+            }
+        }
+
+        function showGuidance(text, type = 'warning') {
+            guidanceCard.classList.remove('hidden', 'warning', 'error', 'success');
+            guidanceCard.classList.add(type);
+            guidanceText.textContent = text;
+            guidanceTitle.textContent = type === 'success' ? '✅ Locked In' : '🎯 Adjust Position';
+        }
+
+        function hideGuidance() {
+            guidanceCard.classList.add('hidden');
+        }
+
+        function updateGuidanceForFraming() {
+            if (state.currentShot) {
+                showGuidance(state.currentShot.guidance.join(' | '), 'warning');
+            }
+        }
+
+        function drawPose(results) {
+            // Simplified pose drawing
+        }
+
+        function drawGuides() {
+            ctx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+            if (!state.guidesEnabled) return;
+
+            const w = overlayCanvas.width;
+            const h = overlayCanvas.height;
+            const preset = framingPresets[state.framingMode];
+            const headRatio = preset.headRatio;
+
+            // 9:16 frame outline
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([8, 4]);
+            ctx.strokeRect(0, 0, w, h);
+
+            // Head guide (where face should be)
+            const headTop = h * (0.35 - headRatio / 2);
+            const headHeight = h * headRatio;
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([6, 6]);
+            ctx.strokeRect(w * 0.2, headTop, w * 0.6, headHeight);
+
+            // Eye line
+            const eyeY = h * (0.3 + headRatio / 2);
+            ctx.strokeStyle = '#00ff88';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(w * 0.1, eyeY);
+            ctx.lineTo(w * 0.9, eyeY);
+            ctx.stroke();
+
+            // Text safe zone (amber)
+            ctx.strokeStyle = '#ffbf00';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([8, 4]);
+            ctx.strokeRect(w * 0.1, h * 0.05, w * 0.8, h * 0.15);
+
+            // Instagram UI zones (red hatching)
+            ctx.strokeStyle = '#ff4444';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([4, 4]);
+            // Top bar
+            ctx.strokeRect(0, 0, w, h * 0.13);
+            // Bottom bar
+            ctx.strokeRect(0, h * 0.85, w, h * 0.15);
+            // Right side buttons
+            ctx.strokeRect(w * 0.85, h * 0.2, w * 0.15, h * 0.6);
+
+            // Outside reel indicator (for wide-full-view)
+            if (state.framingMode === 'wide-full-view') {
+                ctx.strokeStyle = '#666';
+                ctx.lineWidth = 1;
+                ctx.setLineDash([6, 6]);
+                const cropTop = h * 0.1;
+                const cropBottom = h * 0.9;
+                ctx.strokeRect(0, 0, w, cropTop);
+                ctx.strokeRect(0, cropBottom, w, h - cropBottom);
+                // Label
+                ctx.fillStyle = 'rgba(100,100,100,0.8)';
+                ctx.font = '12px system-ui';
+                ctx.fillText('Outside Reel (will be cropped)', w/2 - 80, cropTop/2);
+            }
+
+            ctx.setLineDash([]);
+        }
+
+        // ============ RECORDING ============
+        async function startRecording() {
+            if (state.recording) return;
+
+            const countdown = state.countdown || 3;
+            await runCountdown(countdown);
+
+            state.recordedChunks = [];
+            state.mediaRecorder = new MediaRecorder(state.stream, {
+                mimeType: 'video/webm;codecs=vp9'
+            });
+
+            state.mediaRecorder.ondataavailable = e => {
+                if (e.data.size > 0) state.recordedChunks.push(e.data);
+            };
+
+            state.mediaRecorder.onstop = () => {
+                const blob = new Blob(state.recordedChunks, { type: 'video/webm' });
+                const url = URL.createObjectURL(blob);
+                previewContainer.src = url;
+                previewContainer.style.display = 'block';
+                cameraView.style.display = 'none';
+                saveClip(blob);
+            };
+
+            state.mediaRecorder.start(100);
+            state.recording = true;
+            updateRecordUI(true);
+        }
+
+        async function runCountdown(seconds) {
+            const overlay = document.getElementById('countdown-overlay');
+            const number = document.getElementById('countdown-number');
+            const text = document.getElementById('countdown-text');
+
+            overlay.classList.remove('hidden');
+            for (let i = seconds; i > 0; i--) {
+                number.textContent = i;
+                text.textContent = i === 1 ? 'GO!' : 'Get ready';
+                await playBeep(i === 1 ? 800 : 600);
+                await new Promise(r => setTimeout(r, 1000));
+            }
+            overlay.classList.add('hidden');
+        }
+
+        function playBeep(freq) {
+            return new Promise(r => {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.frequency.value = freq;
+                osc.type = 'sine';
+                gain.gain.setValueAtTime(0.3, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.15);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.2);
+                setTimeout(() => { ctx.close(); r(); }, 200);
+            });
+        }
+
+        function stopRecording() {
+            if (!state.recording) return;
+            state.mediaRecorder.stop();
+            state.recording = false;
+            updateRecordUI(false);
+        }
+
+        function updateRecordUI(recording) {
+            const recBtn = document.getElementById('record-btn');
+            const stopBtn = document.getElementById('stop-btn');
+            if (recording) {
+                recBtn.style.display = 'none';
+                stopBtn.style.display = 'block';
+            } else {
+                recBtn.style.display = 'block';
+                stopBtn.style.display = 'none';
+                recBtn.className = 'record-btn ready';
+                recBtn.textContent = '● RECORD';
+            }
+        }
+
+        function saveClip(blob) {
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `broll-${Date.now()}.webm`;
+            a.click();
+            // Also add to shot list if current shot
+            if (state.currentShot) {
+                state.currentShot.recorded = true;
+                state.currentShot.blob = blob;
+                populateShotPanel(state.shotAnalysis);
+            }
+        }
+
+        // ============ DEFAULT SHOTS ============
+        function loadDefaultShots() {
+            const defaults = [
+                { name: 'Winning/Losing Split', framing: 'wide', look: 'film', guidance: ['Desk setup, eye level', 'Front camera, arm length', 'Window light left side', 'Hold 7-10s each side'] },
+                { name: 'Player or Spectator', framing: 'full', look: 'film', guidance: ['Rear camera, elevated 54"', '15° down angle', '3-4 ft back', 'Sunrise silhouette', 'Hold 7-10s locked'] },
+                { name: 'Morning Montage', framing: 'wide-full-view', look: 'moody', guidance: ['Multiple positions', 'Fast cuts 0.5-1.2s', 'Natural window light', 'Sync cuts to beat'] },
+                { name: 'Night Desk', framing: 'mid', look: 'mono', guidance: ['Desk corner, 42-48"', '15° down', 'Monitor backlight only', 'Blur background names', 'Hold 3-4s'] },
+                { name: 'Dawn Run', framing: 'wide', look: 'moody', guidance: ['Back camera, waist level', 'Tracking movement', 'Wet road reflection', 'Repeat angles', '1.5-2s per angle'] },
+                { name: 'B&W to Color', framing: 'wide', look: 'moody', guidance: ['Desk + ground level', 'Top-down to eye level', 'B&W grind → color payoff', 'Hold 3-4s wide'] },
+                { name: 'Close Hook → Mid', framing: 'mid', look: 'golden', guidance: ['Close front 2s hook', 'Transition to mid', 'Gym → dusk run', 'Exposure -0.5, contrast up'] }
+            ];
+
+            state.shotAnalysis = defaults.map((d, i) => ({
+                id: i + 1,
+                name: d.name,
+                composition: { framing: d.framing },
+                guidance: d.guidance,
+                lookGrade: d.look
+            }));
+
+            populateShotPanel(state.shotAnalysis);
+            populateGuideTab(state.shotAnalysis);
+        }
+
+        // ============ START ============
+        init();
+    </script>
 </body>
 </html>
